@@ -28,6 +28,7 @@ BuildRequires: speexdsp-devel
 BuildRequires: qt6-qtbase-devel
 BuildRequires: qt6-qtsvg-devel
 BuildRequires: qt6-qtwebsockets-devel
+BuildRequires: cmake(Qt6LinguistTools)
 BuildRequires: libxkbcommon-devel
 BuildRequires: libatomic
 
