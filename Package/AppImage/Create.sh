@@ -22,19 +22,19 @@ export SHARUN="$script_dir/sharun"
 
 if [[ ! -f "$script_dir/lib4bin" ]]
 then
-	curl -L "$LIB4BIN_URL" -o "$script_dir/lib4bin"
+	curl -fL "$LIB4BIN_URL" -o "$script_dir/lib4bin"
 	chmod +x "$script_dir/lib4bin"
 fi
 
 if [[ ! -f "$script_dir/appimagetool" ]]
 then
-	curl -L "$APPIMAGETOOL_URL" -o "$script_dir/appimagetool"
+	curl -fL "$APPIMAGETOOL_URL" -o "$script_dir/appimagetool"
 	chmod +x "$script_dir/appimagetool"
 fi
 
 if [[ ! -f "$script_dir/sharun" ]]
 then
-	curl -L "$SHARUN_URL" -o "$script_dir/sharun"
+	curl -fL "$SHARUN_URL" -o "$script_dir/sharun"
 	chmod +x "$script_dir/sharun"
 fi
 
