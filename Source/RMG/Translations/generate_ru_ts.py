@@ -83,9 +83,9 @@ TRANSLATIONS = {
     "&Status Bar": "Строка &состояния",
     "&Game List": "Список &игр",
     "Ga&me Grid": "Сетка &игр",
-    "&Refresh ROMs": "&Обновить список ROM",
+    "&Refresh ROMs": "&Обновить список ROM-ов",
     "&Log": "&Журнал",
-    "&Clear ROM Cache": "О&чистить кэш ROM",
+    "&Clear ROM Cache": "О&чистить кэш ROM-ов",
     "&Uniform Size (Grid View)": "&Одинаковый размер (сетка)",
     "&25%": "&25%",
     "&50%": "&50%",
@@ -112,7 +112,7 @@ TRANSLATIONS = {
     "Save State (*.state);;Project64 Save State (*.pj);;All Files (*)": "Сохранение состояния (*.state);;Project64 (*.pj);;Все файлы (*)",
     "Open Save State": "Открыть сохранение состояния",
     "Save State (*.dat *.state *.st* *.pj*);;All Files (*)": "Сохранения (*.dat *.state *.st* *.pj*);;Все файлы (*)",
-    "Select ROM Directory": "Выбрать папку с ROM",
+    "Select ROM Directory": "Выбрать папку с ROM-ами",
 
     # === SettingsDialog ===
     "Settings": "Настройки",
@@ -125,7 +125,7 @@ TRANSLATIONS = {
     "64DD": "64DD",
     "General": "Общие",
     "Emulation": "Эмуляция",
-    "ROM Browser": "Браузер ROM",
+    "ROM Browser": "Браузер ROM-ов",
     "Log": "Журнал",
     "OSD": "OSD (экранные уведомления)",
     "Theme": "Тема",
@@ -154,7 +154,7 @@ TRANSLATIONS = {
     "OpenGL": "OpenGL",
     "OpenGL ES": "OpenGL ES",
     "Search sub-directories": "Искать во вложенных папках",
-    "ROM search limit": "Максимум ROM при поиске",
+    "ROM search limit": "Максимум ROM-ов при поиске",
     "Show verbose messages": "Показывать подробные сообщения",
     "Enable On-Screen Display": "Включить экранное уведомление (OSD)",
     "Location": "Расположение",
@@ -203,7 +203,7 @@ TRANSLATIONS = {
     "RAM Area Only": "Только область RAM",
     "Full Disk Copy": "Полная копия диска",
     "Good Name": "Название GoodN64",
-    "Internal ROM Name": "Внутреннее название ROM",
+    "Internal ROM Name": "Внутреннее название ROM-а",
     "&Use PIF ROM": "&Использовать PIF ROM",
     "NTSC PIF ROM": "PIF ROM (NTSC)",
     "PAL PIF ROM": "PIF ROM (PAL)",
@@ -229,7 +229,7 @@ TRANSLATIONS = {
     "Limit FPS": "Ограничить FPS",
     "Load State": "Загрузить состояние",
     "Load": "Загрузить",
-    "Refresh ROM List": "Обновить список ROM",
+    "Refresh ROM List": "Обновить список ROM-ов",
     "Exit": "Выход",
     "Graphics": "Графика",
     "Input": "Ввод",
@@ -280,7 +280,7 @@ TRANSLATIONS = {
     # === LogDialog ===
 
     # === RomInfoDialog ===
-    "ROM Information": "Информация о ROM",
+    "ROM Information": "Информация о ROM-е",
     "Name": "Название",
     "File Name": "Имя файла",
     "MD5": "MD5",
@@ -292,11 +292,11 @@ TRANSLATIONS = {
     "System Region": "Регион системы",
 
     # === RomBrowserEmptyWidget ===
-    "<html><head/><body><p><span style=\" font-weight:700;\">No ROMs in supported formats were found.</span></p><p>Please select a directory with ROMs to begin.</p><p>ROMs in the following formats will be scanned and listed: </p></body></html>": "<html><head/><body><p><span style=\" font-weight:700;\">Не найдено ROM в поддерживаемых форматах.</span></p><p>Выберите папку с ROM для начала работы.</p><p>Будут просканированы и показаны ROM в следующих форматах: </p></body></html>",
-    ".n64/.z64/.v64 (N64 Roms)": ".n64/.z64/.v64 (ROM N64)",
+    "<html><head/><body><p><span style=\" font-weight:700;\">No ROMs in supported formats were found.</span></p><p>Please select a directory with ROMs to begin.</p><p>ROMs in the following formats will be scanned and listed: </p></body></html>": "<html><head/><body><p><span style=\" font-weight:700;\">Не найдено ROM-ов в поддерживаемых форматах.</span></p><p>Выберите папку с ROM-ами для начала работы.</p><p>Будут просканированы и показаны ROM-ы в следующих форматах: </p></body></html>",
+    ".n64/.z64/.v64 (N64 Roms)": ".n64/.z64/.v64 (ROM-ы N64)",
     ".ndd/.d64 (64DD Disks)": ".ndd/.d64 (диски 64DD)",
     ".zip/.7z (Archive)": ".zip/.7z (архив)",
-    "Select ROM Directory...": "Выбрать папку с ROM...",
+    "Select ROM Directory...": "Выбрать папку с ROM-ами...",
     "Refresh": "Обновить",
 
     # === RomBrowserWidget (tr() calls) ===
@@ -361,7 +361,7 @@ TRANSLATIONS = {
     "Don't check for updates again": "Больше не проверять обновления",
 
     # === CreateNetplaySessionEmptyWidget ===
-    "<html><head/><body><p><span style=\" font-weight:700;\">No ROMs were found.</span></p><p>You can configure the ROM browser directory or refresh the ROM browser.</p></body></html>": "<html><head/><body><p><span style=\" font-weight:700;\">ROM не найдены.</span></p><p>Вы можете настроить папку с ROM или обновить браузер ROM.</p></body></html>",
+    "<html><head/><body><p><span style=\" font-weight:700;\">No ROMs were found.</span></p><p>You can configure the ROM browser directory or refresh the ROM browser.</p></body></html>": "<html><head/><body><p><span style=\" font-weight:700;\">ROM-ы не найдены.</span></p><p>Вы можете настроить папку с ROM-ами или обновить браузер ROM-ов.</p></body></html>",
 
     # === NetplaySessionBrowserEmptyWidget ===
     "<html><head/><body><p><span style=\" font-weight:700;\">No sessions were found.</span></p><p>You can create your own session or refresh the session list.</p></body></html>": "<html><head/><body><p><span style=\" font-weight:700;\">Сессии не найдены.</span></p><p>Вы можете создать свою сессию или обновить список сессий.</p></body></html>",
@@ -496,10 +496,10 @@ TRANSLATIONS = {
     "Play Game": "Запустить игру",
     "Play Game with Disk": "Запустить игру с диском",
     "Play Game with State": "Запустить игру с сохранением",
-    "Refresh ROM List": "Обновить список ROM",
-    "Open ROM Directory": "Открыть папку с ROM",
-    "Change ROM Directory...": "Сменить папку с ROM...",
-    "ROM Information": "Информация о ROM",
+    "Refresh ROM List": "Обновить список ROM-ов",
+    "Open ROM Directory": "Открыть папку с ROM-ами",
+    "Change ROM Directory...": "Сменить папку с ROM-ами...",
+    "ROM Information": "Информация о ROM-е",
     "Edit Game Settings": "Изменить настройки игры",
     "Edit Game Input Settings": "Изменить настройки ввода игры",
     "Edit Cheats": "Изменить чит-коды",
@@ -564,11 +564,11 @@ TRANSLATIONS = {
     "Swap Z and L": "Поменять местами Z и L",
     "Rosalie's Mupen GUI - GameCube Adapter Input Plugin": "Rosalie's Mupen GUI — плагин ввода через адаптер GameCube",
     # MainWindow.cpp — file dialog filters (already used tr() but missing from dict)
-    "N64 ROMs & Disks (*.n64 *.z64 *.v64 *.ndd *.d64 *.zip *.7z)": "ROM и диски N64 (*.n64 *.z64 *.v64 *.ndd *.d64 *.zip *.7z)",
-    "N64 ROMs (*.n64 *.z64 *.v64 *.zip *.7z)": "ROM N64 (*.n64 *.z64 *.v64 *.zip *.7z)",
+    "N64 ROMs & Disks (*.n64 *.z64 *.v64 *.ndd *.d64 *.zip *.7z)": "ROM-ы и диски N64 (*.n64 *.z64 *.v64 *.ndd *.d64 *.zip *.7z)",
+    "N64 ROMs (*.n64 *.z64 *.v64 *.zip *.7z)": "ROM-ы N64 (*.n64 *.z64 *.v64 *.zip *.7z)",
     "N64DD Disk Image (*.ndd *.d64 *.zip *.7z)": "Образ диска N64DD (*.ndd *.d64 *.zip *.7z)",
-    "IPL ROMs (*.n64)": "IPL ROM (*.n64)",
-    "PIF ROMs (*.rom)": "PIF ROM (*.rom)",
+    "IPL ROMs (*.n64)": "IPL ROM-ы (*.n64)",
+    "PIF ROMs (*.rom)": "PIF ROM-ы (*.rom)",
     # NetplaySessionBrowserDialog.cpp
     "Open %1": "Открыть %1",
 
@@ -807,8 +807,8 @@ TRANSLATIONS.update({
     "Insufficient memory to save state.": "Недостаточно памяти для сохранения состояния.",
     "Invalid Project64 state RDRAM size.": "Недопустимый размер RDRAM в состоянии Project64.",
     "Invalid event queue in savestate: %s": "Недопустимая очередь событий в сохранении: %1",
-    "State ROM MD5 does not match current ROM.": "MD5 ROM в состоянии не совпадает с текущим ROM.",
-    "State ROM header does not match current ROM.": "Заголовок ROM в состоянии не совпадает с текущим ROM.",
+    "State ROM MD5 does not match current ROM.": "MD5 ROM-а в состоянии не совпадает с текущим ROM-ом.",
+    "State ROM header does not match current ROM.": "Заголовок ROM-а в состоянии не совпадает с текущим ROM-ом.",
     "State file: %s is not a valid Mupen64plus savestate.": "Файл состояния %1 не является допустимым сохранением Mupen64plus.",
     "State file: %s is not a valid Project64 savestate. Unrecognized file format.": "Файл состояния %1 не является допустимым сохранением Project64. Неизвестный формат файла.",
     "State version (%08x) isn't compatible. Please update Mupen64Plus.": "Версия состояния (%1) несовместима. Обновите Mupen64Plus.",
@@ -844,7 +844,7 @@ TRANSLATIONS.update({
     "MD5: %s": "MD5: %1",
     "CRC: %08X %08X": "CRC: %1 %2",
     "Imagetype: %s": "Формат образа: %1",
-    "Rom size: %d bytes (or %d Mb or %d Megabits)": "Размер ROM: %1 байт (%2 МБ или %3 Мбит)",
+    "Rom size: %d bytes (or %d Mb or %d Megabits)": "Размер ROM-а: %1 байт (%2 МБ или %3 Мбит)",
     "Version: %X": "Версия: %1",
     "Manufacturer: Nintendo": "Производитель: Nintendo",
     "Manufacturer: %X": "Производитель: %1",

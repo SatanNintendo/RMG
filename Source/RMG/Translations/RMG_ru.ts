@@ -542,7 +542,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>Rom size: %d bytes (or %d Mb or %d Megabits)</source>
-            <translation>Размер ROM: %1 байт (%2 МБ или %3 Мбит)</translation>
+            <translation>Размер ROM-а: %1 байт (%2 МБ или %3 Мбит)</translation>
         </message>
         <message>
             <source>Saved state to: %s</source>
@@ -582,11 +582,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>State ROM MD5 does not match current ROM.</source>
-            <translation>MD5 ROM в состоянии не совпадает с текущим ROM.</translation>
+            <translation>MD5 ROM-а в состоянии не совпадает с текущим ROM-ом.</translation>
         </message>
         <message>
             <source>State ROM header does not match current ROM.</source>
-            <translation>Заголовок ROM в состоянии не совпадает с текущим ROM.</translation>
+            <translation>Заголовок ROM-а в состоянии не совпадает с текущим ROM-ом.</translation>
         </message>
         <message>
             <source>State file: %s is not a valid Mupen64plus savestate.</source>
@@ -748,7 +748,7 @@ li.checked::marker { content: "\2612"; }
         <name>CreateNetplaySessionEmptyWidget</name>
         <message>
             <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-weight:700;"&gt;No ROMs were found.&lt;/span&gt;&lt;/p&gt;&lt;p&gt;You can configure the ROM browser directory or refresh the ROM browser.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-            <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-weight:700;"&gt;ROM не найдены.&lt;/span&gt;&lt;/p&gt;&lt;p&gt;Вы можете настроить папку с ROM или обновить браузер ROM.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+            <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-weight:700;"&gt;ROM-ы не найдены.&lt;/span&gt;&lt;/p&gt;&lt;p&gt;Вы можете настроить папку с ROM-ами или обновить браузер ROM-ов.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
         </message>
         <message>
             <source>Form</source>
@@ -1446,7 +1446,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>&amp;Clear ROM Cache</source>
-            <translation>О&amp;чистить кэш ROM</translation>
+            <translation>О&amp;чистить кэш ROM-ов</translation>
         </message>
         <message>
             <source>&amp;Create Session</source>
@@ -1506,7 +1506,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>&amp;Refresh ROMs</source>
-            <translation>&amp;Обновить список ROM</translation>
+            <translation>&amp;Обновить список ROM-ов</translation>
         </message>
         <message>
             <source>&amp;Reset</source>
@@ -1878,7 +1878,7 @@ li.checked::marker { content: "\2612"; }
         <name>RomBrowserEmptyWidget</name>
         <message>
             <source>.n64/.z64/.v64 (N64 Roms)</source>
-            <translation>.n64/.z64/.v64 (ROM N64)</translation>
+            <translation>.n64/.z64/.v64 (ROM-ы N64)</translation>
         </message>
         <message>
             <source>.ndd/.d64 (64DD Disks)</source>
@@ -1890,7 +1890,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-weight:700;"&gt;No ROMs in supported formats were found.&lt;/span&gt;&lt;/p&gt;&lt;p&gt;Please select a directory with ROMs to begin.&lt;/p&gt;&lt;p&gt;ROMs in the following formats will be scanned and listed: &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-            <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-weight:700;"&gt;Не найдено ROM в поддерживаемых форматах.&lt;/span&gt;&lt;/p&gt;&lt;p&gt;Выберите папку с ROM для начала работы.&lt;/p&gt;&lt;p&gt;Будут просканированы и показаны ROM в следующих форматах: &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+            <translation>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=" font-weight:700;"&gt;Не найдено ROM-ов в поддерживаемых форматах.&lt;/span&gt;&lt;/p&gt;&lt;p&gt;Выберите папку с ROM-ами для начала работы.&lt;/p&gt;&lt;p&gt;Будут просканированы и показаны ROM-ы в следующих форматах: &lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
         </message>
         <message>
             <source>Form</source>
@@ -1902,7 +1902,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>Select ROM Directory...</source>
-            <translation>Выбрать папку с ROM...</translation>
+            <translation>Выбрать папку с ROM-ами...</translation>
         </message>
     </context>
     <context>
@@ -1925,7 +1925,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>Change ROM Directory...</source>
-            <translation>Сменить папку с ROM...</translation>
+            <translation>Сменить папку с ROM-ами...</translation>
         </message>
         <message>
             <source>Cover Image (*.png *.jpeg *.jpg)</source>
@@ -2001,7 +2001,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>Open ROM Directory</source>
-            <translation>Открыть папку с ROM</translation>
+            <translation>Открыть папку с ROM-ами</translation>
         </message>
         <message>
             <source>Play Game</source>
@@ -2025,11 +2025,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>ROM Information</source>
-            <translation>Информация о ROM</translation>
+            <translation>Информация о ROM-е</translation>
         </message>
         <message>
             <source>Refresh ROM List</source>
-            <translation>Обновить список ROM</translation>
+            <translation>Обновить список ROM-ов</translation>
         </message>
         <message>
             <source>Region</source>
@@ -2096,7 +2096,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>ROM Information</source>
-            <translation>Информация о ROM</translation>
+            <translation>Информация о ROM-е</translation>
         </message>
         <message>
             <source>System Region</source>
@@ -2427,7 +2427,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>Internal ROM Name</source>
-            <translation>Внутреннее название ROM</translation>
+            <translation>Внутреннее название ROM-а</translation>
         </message>
         <message>
             <source>Japanese Retail 64DD IPL ROM</source>
@@ -2543,11 +2543,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>ROM Browser</source>
-            <translation>Браузер ROM</translation>
+            <translation>Браузер ROM-ов</translation>
         </message>
         <message>
             <source>ROM search limit</source>
-            <translation>Максимум ROM при поиске</translation>
+            <translation>Максимум ROM-ов при поиске</translation>
         </message>
         <message>
             <source>RSP</source>
@@ -2567,7 +2567,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>Refresh ROM List</source>
-            <translation>Обновить список ROM</translation>
+            <translation>Обновить список ROM-ов</translation>
         </message>
         <message>
             <source>Remove duplicate keybindings</source>
@@ -2962,7 +2962,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>N64 ROMs (*.n64 *.z64 *.v64 *.zip *.7z)</source>
-            <translation>ROM N64 (*.n64 *.z64 *.v64 *.zip *.7z)</translation>
+            <translation>ROM-ы N64 (*.n64 *.z64 *.v64 *.zip *.7z)</translation>
         </message>
         <message>
             <source>Open %1</source>
@@ -3047,7 +3047,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>IPL ROMs (*.n64)</source>
-            <translation>IPL ROM (*.n64)</translation>
+            <translation>IPL ROM-ы (*.n64)</translation>
         </message>
         <message>
             <source>MD5 hashing failed</source>
@@ -3079,7 +3079,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>PIF ROMs (*.rom)</source>
-            <translation>PIF ROM (*.rom)</translation>
+            <translation>PIF ROM-ы (*.rom)</translation>
         </message>
         <message>
             <source>QCryptographicHash::addData() Failed</source>
@@ -3276,11 +3276,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>N64 ROMs &amp; Disks (*.n64 *.z64 *.v64 *.ndd *.d64 *.zip *.7z)</source>
-            <translation>ROM и диски N64 (*.n64 *.z64 *.v64 *.ndd *.d64 *.zip *.7z)</translation>
+            <translation>ROM-ы и диски N64 (*.n64 *.z64 *.v64 *.ndd *.d64 *.zip *.7z)</translation>
         </message>
         <message>
             <source>N64 ROMs (*.n64 *.z64 *.v64 *.zip *.7z)</source>
-            <translation>ROM N64 (*.n64 *.z64 *.v64 *.zip *.7z)</translation>
+            <translation>ROM-ы N64 (*.n64 *.z64 *.v64 *.zip *.7z)</translation>
         </message>
         <message>
             <source>N64DD Disk Image (*.ndd *.d64 *.zip *.7z)</source>
@@ -3340,7 +3340,7 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>Select ROM Directory</source>
-            <translation>Выбрать папку с ROM</translation>
+            <translation>Выбрать папку с ROM-ами</translation>
         </message>
         <message>
             <source>Selected save slot: %1</source>
