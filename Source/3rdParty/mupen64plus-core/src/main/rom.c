@@ -177,6 +177,7 @@ m64p_error open_rom(const unsigned char* romimage, unsigned int size)
     /* add some useful properties to ROM_PARAMS */
     ROM_PARAMS.systemtype = rom_country_code_to_system_type(ROM_HEADER.Country_code);
     ROM_PARAMS.cheats = NULL;
+    ROM_PARAMS.gfxframevis = 0;
 
     memcpy(ROM_PARAMS.headername, ROM_HEADER.Name, 20);
     ROM_PARAMS.headername[20] = '\0';
@@ -200,6 +201,7 @@ m64p_error open_rom(const unsigned char* romimage, unsigned int size)
         ROM_SETTINGS.sidmaduration = entry->sidmaduration;
         ROM_SETTINGS.aidmamodifier = entry->aidmamodifier;
         ROM_PARAMS.cheats = entry->cheats;
+        ROM_PARAMS.gfxframevis = entry->gfxframevis;
     }
     else
     {
@@ -337,6 +339,7 @@ m64p_error open_disk(void)
         ROM_SETTINGS.sidmaduration = entry->sidmaduration;
         ROM_SETTINGS.aidmamodifier = entry->aidmamodifier;
         ROM_PARAMS.cheats = entry->cheats;
+        ROM_PARAMS.gfxframevis = entry->gfxframevis;
     }
     else
     {
@@ -354,6 +357,7 @@ m64p_error open_disk(void)
         ROM_SETTINGS.sidmaduration = DEFAULT_SI_DMA_DURATION;
         ROM_SETTINGS.aidmamodifier = DEFAULT_AI_DMA_MODIFIER;
         ROM_PARAMS.cheats = NULL;
+        ROM_PARAMS.gfxframevis = 0;
     }
 
     /* set system type */
@@ -557,6 +561,12 @@ static size_t romdatabase_resolve_round(void)
             entry->entry.set_flags |= ROMDATABASE_ENTRY_AIDMAMODIFIER;
         }
 
+        if (!isset_bitmask(entry->entry.set_flags, ROMDATABASE_ENTRY_GFXFRAMEVIS) &&
+            isset_bitmask(ref->set_flags, ROMDATABASE_ENTRY_GFXFRAMEVIS)) {
+            entry->entry.gfxframevis = ref->gfxframevis;
+            entry->entry.set_flags |= ROMDATABASE_ENTRY_GFXFRAMEVIS;
+        }
+
         free(entry->entry.refmd5);
         entry->entry.refmd5 = NULL;
     }
@@ -654,6 +664,7 @@ void romdatabase_open(void)
             search->entry.biopak = 0;
             search->entry.sidmaduration = DEFAULT_SI_DMA_DURATION;
             search->entry.aidmamodifier = DEFAULT_AI_DMA_MODIFIER;
+            search->entry.gfxframevis = 0;
             search->entry.set_flags = ROMDATABASE_ENTRY_NONE;
 
             search->next_entry = NULL;
@@ -839,6 +850,15 @@ void romdatabase_open(void)
                     search->entry.set_flags |= ROMDATABASE_ENTRY_BIOPAK;
                 } else {
                     DebugMessage(M64MSG_WARNING, "ROM Database: Invalid biopak string on line %i", lineno);
+                }
+            }
+            else if(!strcmp(l.name, "GfxFrameVIs"))
+            {
+                if (string_to_int(l.value, &value) && value >= 0 && value <= 6) {
+                    search->entry.gfxframevis = value;
+                    search->entry.set_flags |= ROMDATABASE_ENTRY_GFXFRAMEVIS;
+                } else {
+                    DebugMessage(M64MSG_WARNING, "ROM Database: Invalid GfxFrameVIs on line %i", lineno);
                 }
             }
             else if(!strcmp(l.name, "SiDmaDuration"))

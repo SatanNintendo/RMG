@@ -29,7 +29,10 @@
 #include "device/rcp/rdp/rdp_core.h"
 #include "device/rcp/ri/ri_controller.h"
 #include "device/rdram/rdram.h"
+#include "device/device.h"
 #include "main/main.h"
+#include "main/netplay.h"
+#include "main/rom.h"
 #if defined(PROFILE)
 #include "main/profile.h"
 #endif
@@ -211,6 +214,68 @@ static void update_sp_status(struct rsp_core* sp, uint32_t w)
         do_SP_Task(sp);
 }
 
+/* Graphics frame pacing.
+ *
+ * The emulator renders a display list in (almost) zero emulated time, while
+ * the real RDP can need several VI periods for it. Games which advance their
+ * animations by a fixed step per rendered frame therefore run too fast.
+ * For ROMs with "GfxFrameVIs=N" in mupen64plus.ini the DP interrupt of a new
+ * frame is raised no sooner than (N - 0.5) VI periods after the retrace which
+ * follows the previous one, so a game which swaps buffers on retrace gets one
+ * frame per N VIs. Frames which already take that long are not affected. */
+#define DP_INT_DEFAULT_DELAY 4000
+
+static uint32_t l_paced_retrace_count;
+static uint32_t l_paced_vi_origin;
+static int l_paced_frame_valid;
+
+static uint32_t next_dp_int_delay(struct rsp_core* sp)
+{
+    const uint32_t* cp0_regs = r4300_cp0_regs(&sp->mi->r4300->cp0);
+    const unsigned int* next_vi;
+    uint32_t now, origin, vi_period, period, retrace;
+    uint32_t delay = DP_INT_DEFAULT_DELAY;
+    int32_t remaining;
+
+    /* netplay peers must have identical timing, so keep the stock behaviour */
+    if (ROM_PARAMS.gfxframevis == 0 || netplay_is_init())
+        return delay;
+
+    /* Pace once per displayed frame: a game may submit several graphics
+     * tasks between two buffer swaps. */
+    origin = g_dev.vi.regs[VI_ORIGIN_REG];
+    if (l_paced_frame_valid && origin == l_paced_vi_origin)
+        return delay;
+
+    vi_period = (uint32_t)g_dev.vi.delay;
+    next_vi = get_event(&sp->mi->r4300->cp0.q, VI_INT);
+    if (vi_period == 0 || next_vi == NULL)
+        return delay;
+
+    now = cp0_regs[CP0_COUNT_REG];
+    period = vi_period / 2 * (2 * ROM_PARAMS.gfxframevis - 1);
+
+    if (l_paced_frame_valid)
+    {
+        remaining = (int32_t)(l_paced_retrace_count + period - now);
+
+        /* larger values are stale (e.g. after loading a savestate) */
+        if (remaining > (int32_t)delay && (uint32_t)remaining <= period + vi_period)
+            delay = (uint32_t)remaining;
+    }
+
+    /* remember the first retrace after this DP interrupt */
+    retrace = *next_vi;
+    while ((int32_t)(now + delay - retrace) >= 0)
+        retrace += vi_period;
+
+    l_paced_retrace_count = retrace;
+    l_paced_vi_origin = origin;
+    l_paced_frame_valid = 1;
+
+    return delay;
+}
+
 void init_rsp(struct rsp_core* sp,
               uint32_t* sp_mem,
               struct mi_controller* mi,
@@ -229,6 +294,8 @@ void poweron_rsp(struct rsp_core* sp)
     memset(sp->regs, 0, SP_REGS_COUNT*sizeof(uint32_t));
     memset(sp->regs2, 0, SP_REGS2_COUNT*sizeof(uint32_t));
     memset(sp->fifo, 0, SP_DMA_FIFO_SIZE*sizeof(struct sp_dma));
+
+    l_paced_frame_valid = 0;
 
     sp->rsp_task_locked = 0;
     sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;
@@ -352,7 +419,7 @@ void do_SP_Task(struct rsp_core* sp)
                 sp->dp->do_on_unfreeze |= DELAY_DP_INT;
             } else {
                 cp0_update_count(sp->mi->r4300);
-                add_interrupt_event(&sp->mi->r4300->cp0, DP_INT, 4000);
+                add_interrupt_event(&sp->mi->r4300->cp0, DP_INT, next_dp_int_delay(sp));
             }
         }
         sp_delay_time = 1000;
