@@ -1,34 +1,34 @@
-# RMG fork: intro speed (Knife Edge, Top Gear Rally 2), session 2
+# RMG fork: intro speed (Knife Edge, Top Gear Rally 2), session 3
 
-## Correction of session 1
-Session 1 counted distinct pictures as game frames. Knife text moves half a pixel (240p) per game
-frame, so the game rate was off by 2: console text runs at 30 fps, not 15. N=4 made it 2x slow.
+Goal: intros at the speed of a real NTSC console. Only rsp_core.c changes.
 
-## Measurements (NTSC-J console captures vs RMG with session 1 values, DTW on frames at 5 fps)
-Knife Edge, console frame rate by scene (approximate, +-15%):
-- text, canyon, approach to Mars (console ~64-84 s, 104-174 s): ~30 fps (N=2)
-- station, part of landing (~44-60 s, 84-104 s): ~20 fps (N=3)
-- title card (~12-32 s): ~10 fps (N~6)
-- scroll speed: console 15 px/s, RMG N=4 7.5 px/s (at 240 lines)
-Top Gear Rally 2:
-- logos: N=2 matches (N64 3.8 vs 3.4 s, Kemco 3.5 vs 3.4, Saffire 3.2 vs 3.2)
-- menu flag: cycle 0.675 s console, 0.30 s RMG N=2 (9 game frames) => 4.5 VI per frame
-- car photo after menu: console ~2 s, RMG ~3.5-4 s (not explained)
+## Method that works
+RMG ran at a constant 2 VI per frame, so aligning its video with the console video
+(DTW on frames, after matching the RMG tone curve to the darker capture) gives the
+console VI per frame for every moment: 2 * d(t_console) / d(t_rmg).
+Console values are clean: 1, 2, 3, 6 (Knife), 4.5 (TGR2 flag). Scenes are told apart
+by picture width + display list size (from the previous build's log).
 
-## Conclusion
-One constant per ROM cannot match: the console rate depends on RDP load per scene.
+## Implemented (rsp_core.c, U and J MD5s; active only while GfxFrameVIs=2)
+Knife, 640 wide: boot logo (528) 2.5; flying letters (400) 3; title (528 after letters, 536) 6.
+Knife, 320 wide, in order, entered only from the title screen:
+stars 1, planets 2, station 3, leaving 2, landing 3, canyon 2, text 2.
+Each scene has a size range and a minimum length; unknown sizes keep the value,
+150 of them in a row leave the sequence (back to 2).
+TGR2: 1280 wide, list 8192..10240 (menu flag) 4.5.
+Per-second "Frame pacing stats" log removed; one line per scene change remains.
 
-## This session
-- Knife J/U: 4 -> 2, E: 3 -> 2 (PAL not measured). TGR2 stays 2.
-- rsp_core.c: "Frame pacing stats" line about once per second (only ROMs with the key, not netplay).
-  Read-only. Built on Linux x86_64 (NETPLAY=1); not run, no Windows build.
+## Checked
+Simulation on frame sizes reconstructed from the logs (not real per-frame sizes):
+Knife segments match console within 0.5 s, TGR2 menu 13.5 s vs 13.7 s.
+Core builds on Linux x86_64 (NETPLAY=1). Not run, no Windows build.
 
-## Tried / rejected
-- N=4 for Knife (text 2x slow). N=3 (text 1.5x slow). N=4 for TGR2 (logos 2x slow, menu 12% fast).
-- gopher64 ROM patch: not ported.
+## Open
+- TGR2 car photo after menu: ~3.5 s vs ~2 s. No graphics tasks then (log: 262 VIs,
+  18 tasks), so pacing cannot change it. Unverified guess: loading time, try Counter Factor 1.
+- TGR2 attract race: console and RMG captures show different tracks, not compared.
+- Gameplay of both games: no console capture.
+- PAL ROMs: not measured, unchanged.
 
-## Next
-1. Get Log.txt of both full intros; check whether maxlist / listbytes / ucode / width separate
-   heavy scenes from light ones. If they do, add a per-ROM threshold rule (TGR2 menu needs
-   alternating 4/5 VI = 4.5).
-2. If they do not, only an RDP cost estimate (LLE command stream) would work: much larger change.
+## Cleanup when the user confirms
+Remove the DebugMessage line in set_knife_scene and this notes file.
