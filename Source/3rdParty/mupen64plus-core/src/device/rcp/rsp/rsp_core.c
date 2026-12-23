@@ -276,6 +276,62 @@ static uint32_t next_dp_int_delay(struct rsp_core* sp)
     return delay;
 }
 
+/* Diagnostics for calibrating GfxFrameVIs: about once a second, log how many
+ * frames were submitted and how large their display lists were. Only reads
+ * emulated state and is silent for ROMs without the key. */
+static uint32_t l_stat_start;
+static uint32_t l_stat_origin;
+static uint32_t l_stat_frames;
+static uint32_t l_stat_tasks;
+static uint32_t l_stat_bytes;
+static uint32_t l_stat_max_list;
+static int l_stat_valid;
+
+static void log_pacing_stats(struct rsp_core* sp, uint32_t list_size, uint32_t ucode)
+{
+    uint32_t now, origin, vi_period, vis;
+
+    if (ROM_PARAMS.gfxframevis == 0 || netplay_is_init())
+        return;
+
+    vi_period = (uint32_t)g_dev.vi.delay;
+    if (vi_period == 0)
+        return;
+
+    now = r4300_cp0_regs(&sp->mi->r4300->cp0)[CP0_COUNT_REG];
+    origin = g_dev.vi.regs[VI_ORIGIN_REG];
+
+    if (!l_stat_valid)
+    {
+        l_stat_start = now;
+        l_stat_origin = ~origin;
+        l_stat_frames = l_stat_tasks = l_stat_bytes = l_stat_max_list = 0;
+        l_stat_valid = 1;
+    }
+
+    vis = (now - l_stat_start) / vi_period;
+    if (vis >= 60 && l_stat_tasks != 0)
+    {
+        DebugMessage(M64MSG_INFO, "Frame pacing stats: vis=%u frames=%u tasks=%u listbytes=%u maxlist=%u ucode=%08x width=%u",
+                     (unsigned int)vis, (unsigned int)l_stat_frames, (unsigned int)l_stat_tasks,
+                     (unsigned int)l_stat_bytes, (unsigned int)l_stat_max_list,
+                     (unsigned int)ucode, (unsigned int)g_dev.vi.regs[VI_WIDTH_REG]);
+        l_stat_start = now;
+        l_stat_frames = l_stat_tasks = l_stat_bytes = l_stat_max_list = 0;
+    }
+
+    if (origin != l_stat_origin)
+    {
+        l_stat_origin = origin;
+        ++l_stat_frames;
+    }
+
+    ++l_stat_tasks;
+    l_stat_bytes += list_size;
+    if (list_size > l_stat_max_list)
+        l_stat_max_list = list_size;
+}
+
 void init_rsp(struct rsp_core* sp,
               uint32_t* sp_mem,
               struct mi_controller* mi,
@@ -296,6 +352,7 @@ void poweron_rsp(struct rsp_core* sp)
     memset(sp->fifo, 0, SP_DMA_FIFO_SIZE*sizeof(struct sp_dma));
 
     l_paced_frame_valid = 0;
+    l_stat_valid = 0;
 
     sp->rsp_task_locked = 0;
     sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;
@@ -398,6 +455,9 @@ void do_SP_Task(struct rsp_core* sp)
 
     if (sp->mem[0xfc0/4] == 1)
     {
+        /* OSTask ucode and data_size, read before the task runs */
+        log_pacing_stats(sp, sp->mem[0xff4/4], sp->mem[0xfd0/4]);
+
         unprotect_framebuffers(&sp->dp->fb);
 
         //gfx.processDList();
