@@ -236,6 +236,7 @@ static void update_sp_status(struct rsp_core* sp, uint32_t w)
 #define PACING_TITLE_MIN_FRAMES 30
 #define PACING_TITLE_EXIT_FRAMES 90
 #define PACING_MENU_OPEN_FRAMES 90
+#define PACING_PAUSE_VIS 30
 
 enum { PACING_PROFILE_NONE, PACING_PROFILE_KNIFE_EDGE, PACING_PROFILE_TGR2 };
 
@@ -273,6 +274,8 @@ static unsigned int l_since_title;
 static int l_seen_letters;
 static unsigned int l_half_vi_carry;
 static unsigned int l_menu_open_frames;
+static int l_seen_menu;
+static int l_long_pause;
 
 static uint32_t l_paced_retrace_count;
 static uint32_t l_paced_vi_origin;
@@ -305,6 +308,8 @@ static void reset_pacing(void)
     l_seen_letters = 0;
     l_half_vi_carry = 0;
     l_menu_open_frames = 0;
+    l_seen_menu = 0;
+    l_long_pause = 0;
     l_paced_frame_valid = 0;
 }
 
@@ -399,12 +404,18 @@ static uint32_t knife_half_vis(uint32_t size, uint32_t width, uint32_t base)
 
 /* Top Gear Rally 2: the waving flag behind the main menu. While the menu is
  * sliding in, its display list is still shorter than that of the complete menu,
- * so those frames are recognised by following the last company logo. */
+ * so those frames are recognised by what comes before them: the last company
+ * logo at boot and, once the menu has been shown, a different video mode, a
+ * much longer display list or a long pause (attract race, leaving it). */
 static uint32_t tgr2_half_vis(uint32_t size, uint32_t width, uint32_t base)
 {
+    if (l_seen_menu && (width != 1280 || size > 10240 || l_long_pause))
+        l_menu_open_frames = PACING_MENU_OPEN_FRAMES;
+
     if (width != 1280)
     {
-        l_menu_open_frames = 0;
+        if (!l_seen_menu)
+            l_menu_open_frames = 0;
         return base;
     }
 
@@ -416,6 +427,7 @@ static uint32_t tgr2_half_vis(uint32_t size, uint32_t width, uint32_t base)
 
     if (size >= 8192 && size <= 10240) /* complete main menu */
     {
+        l_seen_menu = 1;
         l_menu_open_frames = 0;
         return 9;
     }
@@ -472,6 +484,8 @@ static uint32_t next_dp_int_delay(struct rsp_core* sp, uint32_t list_size)
         return delay;
 
     now = cp0_regs[CP0_COUNT_REG];
+    l_long_pause = l_paced_frame_valid
+        && (int32_t)(now - l_paced_retrace_count) > (int32_t)(PACING_PAUSE_VIS * vi_period);
     half_vis = frame_half_vis(list_size, g_dev.vi.regs[VI_WIDTH_REG]) + l_half_vi_carry;
     vis = half_vis / 2;
     l_half_vi_carry = half_vis % 2;
