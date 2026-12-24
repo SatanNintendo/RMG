@@ -61,7 +61,12 @@ MainDialog::MainDialog(QWidget* parent) : QDialog(parent)
     }
     this->resolutionUpscaleComboBox->setCurrentIndex(comboBoxIndex);
 
-    this->deinterlacerComboBox->setCurrentIndex(ConfigGetParamBool(configVideoParallel, KEY_DEINTERLACE) ? 1 : 0);
+    int deinterlaceMode = ConfigGetParamInt(configVideoParallel, KEY_DEINTERLACE);
+    if (deinterlaceMode < DEINTERLACE_BOB || deinterlaceMode > DEINTERLACE_MOTION_ADAPTIVE)
+    {
+        deinterlaceMode = DEINTERLACE_BOB;
+    }
+    this->deinterlacerComboBox->setCurrentIndex(deinterlaceMode);
     this->downscalerComboBox->setCurrentIndex(ConfigGetParamInt(configVideoParallel, KEY_DOWNSCALE));
     this->verticalStretchSpinBox->setValue(ConfigGetParamInt(configVideoParallel, KEY_VERTICAL_STRETCH));
     
@@ -121,7 +126,7 @@ void MainDialog::on_buttonBox_clicked(QAbstractButton* button)
     
         // deinterlacer
         int deinterlacerValue = this->deinterlacerComboBox->currentIndex();
-        ConfigSetParameter(configVideoParallel, KEY_DEINTERLACE, M64TYPE_BOOL, &deinterlacerValue);
+        ConfigSetParameter(configVideoParallel, KEY_DEINTERLACE, M64TYPE_INT, &deinterlacerValue);
 
         // downscaler
         int downscalingValue = this->downscalerComboBox->currentIndex();

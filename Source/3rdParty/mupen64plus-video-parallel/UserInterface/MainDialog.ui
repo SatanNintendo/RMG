@@ -162,6 +162,11 @@
                <string>Weave</string>
               </property>
              </item>
+             <item>
+              <property name="text">
+               <string>Motion adaptive</string>
+              </property>
+             </item>
             </widget>
            </item>
           </layout>

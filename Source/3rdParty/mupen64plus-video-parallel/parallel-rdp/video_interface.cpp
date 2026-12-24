@@ -25,6 +25,7 @@
 #include "rdp_renderer.hpp"
 #include "luts.hpp"
 #include "bitops.hpp"
+#include "shaders/vi_motion_adaptive_spv.hpp"
 #include <cmath>
 
 #ifndef PARALLEL_RDP_SHADER_DIR
@@ -1123,6 +1124,202 @@ Vulkan::ImageHandle VideoInterface::upscale_deinterlace(Vulkan::CommandBuffer &c
 	return deinterlaced_image;
 }
 
+void VideoInterface::reset_deinterlace_history()
+{
+	for (auto &field : previous_fields)
+		field = {};
+	field_phase_image.reset();
+}
+
+// Binds one of the embedded programs. The layouts are spelled out since there is no SPIR-V reflection.
+static void set_motion_adaptive_program(Vulkan::CommandBuffer &cmd,
+                                        const uint32_t *frag, size_t frag_size,
+                                        uint32_t texture_mask, uint32_t push_size)
+{
+	Vulkan::ResourceLayout vert_layout = {};
+	Vulkan::ResourceLayout frag_layout = {};
+	frag_layout.output_mask = 1u << 0;
+	frag_layout.push_constant_size = push_size;
+	frag_layout.sets[0].sampled_image_mask = texture_mask;
+	frag_layout.sets[0].fp_mask = texture_mask;
+
+	cmd.set_program(cmd.get_device().request_program(motion_deinterlace_vert_spirv,
+	                                                 sizeof(motion_deinterlace_vert_spirv),
+	                                                 frag, frag_size,
+	                                                 &vert_layout, &frag_layout));
+}
+
+// Draws a fullscreen pass into a new image and leaves the image ready for sampling.
+template <typename Func>
+static void draw_motion_adaptive_pass(Vulkan::CommandBuffer &cmd, Vulkan::Image &image, const Func &func)
+{
+	Vulkan::RenderPassInfo rp;
+	rp.color_attachments[0] = &image.get_view();
+	rp.num_color_attachments = 1;
+	rp.store_attachments = 1;
+
+	cmd.image_barrier(image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+	                  0, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+	cmd.begin_render_pass(rp);
+	cmd.set_opaque_state();
+	func();
+	cmd.draw(3);
+	cmd.end_render_pass();
+	cmd.image_barrier(image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+	                  VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+	                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
+Vulkan::ImageHandle VideoInterface::motion_adaptive_deinterlace(Vulkan::CommandBuffer &cmd,
+                                                                Vulkan::ImageHandle field_image,
+                                                                unsigned scaling_factor, bool field_select,
+                                                                const ScanoutOptions &options)
+{
+	// field_image is in SHADER_READ_ONLY_OPTIMAL layout here, and so is everything in the history.
+	// The history is only usable if it holds the three fields directly before this one,
+	// with alternating parity and identical size.
+	bool history_valid = true;
+	for (unsigned i = 0; i < DeinterlaceHistory; i++)
+	{
+		auto &field = previous_fields[i];
+		bool expected_select = (i & 1) ? field_select : !field_select;
+
+		if (!field.image ||
+		    field.frame != frame_count - (i + 1) ||
+		    field.field_select != expected_select ||
+		    field.image->get_width() != field_image->get_width() ||
+		    field.image->get_height() != field_image->get_height())
+		{
+			history_valid = false;
+			break;
+		}
+	}
+
+	// Without history every binding points to the current field, the shader then does plain bob.
+	Vulkan::Image *fields[1 + DeinterlaceHistory];
+	fields[0] = field_image.get();
+	for (unsigned i = 0; i < DeinterlaceHistory; i++)
+		fields[i + 1] = history_valid ? previous_fields[i].image.get() : field_image.get();
+
+	const auto bind_fields = [&]() {
+		for (unsigned i = 0; i < 1 + DeinterlaceHistory; i++)
+			cmd.set_texture(0, i, fields[i]->get_view(), Vulkan::StockSampler::LinearClamp);
+	};
+
+	// Find out whether the two fields carry the same lines (decides how moving areas are placed).
+	if (history_valid)
+	{
+		auto info = Vulkan::ImageCreateInfo::render_target(16, 8, VK_FORMAT_R8G8B8A8_UNORM);
+		info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+		info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+		auto tiles = device->create_image(info);
+		info.width = 1;
+		info.height = 1;
+		auto phase = device->create_image(info);
+
+		if (!tiles || !phase)
+		{
+			LOGE("Failed to allocate field phase images.\n");
+			return {};
+		}
+
+		draw_motion_adaptive_pass(cmd, *tiles, [&]() {
+			struct Push
+			{
+				int32_t line_step;
+				int32_t current_is_top;
+			} push = {};
+			push.line_step = int32_t(scaling_factor);
+			push.current_is_top = int32_t(!field_select);
+
+			set_motion_adaptive_program(cmd, field_phase_tiles_frag_spirv, sizeof(field_phase_tiles_frag_spirv),
+			                            0xfu, sizeof(push));
+			bind_fields();
+			cmd.push_constants(&push, 0, sizeof(push));
+		});
+
+		draw_motion_adaptive_pass(cmd, *phase, [&]() {
+			int32_t has_previous = field_phase_image ? 1 : 0;
+			set_motion_adaptive_program(cmd, field_phase_reduce_frag_spirv, sizeof(field_phase_reduce_frag_spirv),
+			                            0x3u, sizeof(has_previous));
+			cmd.set_texture(0, 0, tiles->get_view(), Vulkan::StockSampler::NearestClamp);
+			cmd.set_texture(0, 1, has_previous ? field_phase_image->get_view() : tiles->get_view(),
+			                Vulkan::StockSampler::NearestClamp);
+			cmd.push_constants(&has_previous, 0, sizeof(has_previous));
+		});
+
+		field_phase_image = std::move(phase);
+	}
+
+	// Same output size and format as upscale_deinterlace().
+	Vulkan::ImageCreateInfo rt_info = Vulkan::ImageCreateInfo::render_target(
+			field_image->get_width(), field_image->get_height() * (scaling_factor == 1 ? 2 : 1),
+			VK_FORMAT_R8G8B8A8_UNORM);
+
+	rt_info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+	rt_info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+	rt_info.misc = Vulkan::IMAGE_MISC_MUTABLE_SRGB_BIT;
+
+	if (options.export_scanout)
+	{
+		rt_info.misc |= Vulkan::IMAGE_MISC_EXTERNAL_MEMORY_BIT;
+		rt_info.external.memory_handle_type = options.export_handle_type;
+	}
+
+	auto output = device->create_image(rt_info);
+
+	if (!output)
+	{
+		LOGE("Failed to allocate deinterlace image.\n");
+		return {};
+	}
+
+	Vulkan::RenderPassInfo rp;
+	rp.color_attachments[0] = &output->get_view();
+	rp.num_color_attachments = 1;
+	rp.store_attachments = 1;
+
+	cmd.image_barrier(*output, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+	                  0, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+
+	cmd.begin_render_pass(rp);
+	cmd.set_opaque_state();
+
+	struct Push
+	{
+		float inv_output_width;
+		float inv_output_height;
+		float field_offset;
+		int32_t line_step;
+		int32_t history_valid;
+	} push = {};
+	push.inv_output_width = 1.0f / float(rt_info.width);
+	push.inv_output_height = 1.0f / float(rt_info.height);
+	// Same quarter line offset as bob, in texels of the field image.
+	push.field_offset = float(scaling_factor) * (field_select ? -0.25f : +0.25f);
+	push.line_step = int32_t(scaling_factor);
+	push.history_valid = int32_t(history_valid);
+
+	set_motion_adaptive_program(cmd, motion_deinterlace_frag_spirv, sizeof(motion_deinterlace_frag_spirv),
+	                            0x1fu, sizeof(push));
+	bind_fields();
+	// The phase image only exists with history, and is only read in that case.
+	cmd.set_texture(0, 4, history_valid ? field_phase_image->get_view() : field_image->get_view(),
+	                Vulkan::StockSampler::NearestClamp);
+	cmd.push_constants(&push, 0, sizeof(push));
+	cmd.draw(3);
+	cmd.end_render_pass();
+
+	// Remember this field.
+	for (unsigned i = DeinterlaceHistory - 1; i > 0; i--)
+		previous_fields[i] = std::move(previous_fields[i - 1]);
+	previous_fields[0].image = std::move(field_image);
+	previous_fields[0].frame = frame_count;
+	previous_fields[0].field_select = field_select;
+
+	return output;
+}
+
 void VideoInterface::begin_vi_register_per_scanline(PerScanlineRegisterFlags flags)
 {
 	per_line_state.flags = flags;
@@ -1225,6 +1422,7 @@ Vulkan::ImageHandle VideoInterface::scanout(VkImageLayout target_layout, const S
 	if (regs.vi_offset == 0)
 	{
 		prev_scanout_image.reset();
+		reset_deinterlace_history();
 		return scanout;
 	}
 
@@ -1255,11 +1453,15 @@ Vulkan::ImageHandle VideoInterface::scanout(VkImageLayout target_layout, const S
 	{
 		frame_count++;
 		prev_scanout_image.reset();
+		reset_deinterlace_history();
 		return scanout;
 	}
 
 	if (is_blank)
+	{
 		prev_scanout_image.reset();
+		reset_deinterlace_history();
+	}
 
 	regs.status |= VI_CONTROL_TYPE_RGBA5551_BIT;
 	previous_frame_blank = is_blank;
@@ -1359,6 +1561,10 @@ Vulkan::ImageHandle VideoInterface::scanout(VkImageLayout target_layout, const S
 	bool skip_deinterlace = !serrate || !options.upscale_deinterlacing;
 	bool is_final_pass = skip_downscale && skip_deinterlace;
 
+	// Progressive output, or another deinterlacer, must not leave stale fields behind.
+	if (skip_deinterlace || !options.motion_adaptive_deinterlacing)
+		reset_deinterlace_history();
+
 	auto scale_image = scale_stage(*cmd, divot_image.get(),
 	                               regs, lines,
 	                               scaling_factor, degenerate, options,
@@ -1387,9 +1593,12 @@ Vulkan::ImageHandle VideoInterface::scanout(VkImageLayout target_layout, const S
 		                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
 		bool field_state = regs.v_current_line == 0;
-		scale_image = upscale_deinterlace(*cmd, *scale_image,
-		                                  std::max(1, scaling_factor >> downscale_steps),
-		                                  field_state, options);
+		unsigned field_scale = std::max(1, scaling_factor >> downscale_steps);
+
+		if (options.motion_adaptive_deinterlacing)
+			scale_image = motion_adaptive_deinterlace(*cmd, std::move(scale_image), field_scale, field_state, options);
+		else
+			scale_image = upscale_deinterlace(*cmd, *scale_image, field_scale, field_state, options);
 		src_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	}
 

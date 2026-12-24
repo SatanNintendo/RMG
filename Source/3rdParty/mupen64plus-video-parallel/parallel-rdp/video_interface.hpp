@@ -63,6 +63,10 @@ struct ScanoutOptions
 	// Weave deinterlacing should *not* be used, except to run test suite!
 	bool upscale_deinterlacing = true;
 
+	// Replaces plain bob with a motion adaptive deinterlacer which uses the previous three fields.
+	// Only has an effect together with upscale_deinterlacing.
+	bool motion_adaptive_deinterlacing = false;
+
 	struct
 	{
 		bool aa = true;
@@ -235,6 +239,23 @@ private:
 	                                        Vulkan::Image &scale_image,
 	                                        unsigned scaling_factor, bool field_select,
 	                                        const ScanoutOptions &options) const;
+
+	// History for the motion adaptive deinterlacer. Index 0 is the newest field.
+	static constexpr unsigned DeinterlaceHistory = 3;
+	struct PreviousField
+	{
+		Vulkan::ImageHandle image;
+		uint32_t frame = 0;
+		bool field_select = false;
+	};
+	PreviousField previous_fields[DeinterlaceHistory];
+	Vulkan::ImageHandle field_phase_image;
+
+	void reset_deinterlace_history();
+	Vulkan::ImageHandle motion_adaptive_deinterlace(Vulkan::CommandBuffer &cmd,
+	                                                Vulkan::ImageHandle field_image,
+	                                                unsigned scaling_factor, bool field_select,
+	                                                const ScanoutOptions &options);
 	static bool need_fetch_bug_emulation(const Registers &reg, unsigned scaling_factor);
 };
 }
