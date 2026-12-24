@@ -29,7 +29,10 @@
 #include "device/rcp/rdp/rdp_core.h"
 #include "device/rcp/ri/ri_controller.h"
 #include "device/rdram/rdram.h"
+#include "device/device.h"
 #include "main/main.h"
+#include "main/netplay.h"
+#include "main/rom.h"
 #if defined(PROFILE)
 #include "main/profile.h"
 #endif
@@ -211,6 +214,304 @@ static void update_sp_status(struct rsp_core* sp, uint32_t w)
         do_SP_Task(sp);
 }
 
+/* Graphics frame pacing.
+ *
+ * The emulator renders a display list in (almost) zero emulated time, while
+ * the real RDP can need several VI periods for it. Games which advance their
+ * animations by a fixed step per rendered frame therefore run too fast.
+ * For ROMs with "GfxFrameVIs=N" in mupen64plus.ini the DP interrupt of a new
+ * frame is raised no sooner than (N - 0.5) VI periods after the retrace which
+ * follows the previous one, so a game which swaps buffers on retrace gets one
+ * frame per N VIs. Frames which already take that long are not affected.
+ *
+ * On a real console the RDP load, and therefore N, differs from scene to
+ * scene. For the intros of a few ROMs the value of N was measured per scene
+ * on an NTSC console; the scene is recognised by the width of the picture and
+ * the size of the display list. Everywhere else N comes from the database.
+ * Values are kept in half VIs, so that 9 means frames of 4 and 5 VIs. */
+#define DP_INT_DEFAULT_DELAY 4000
+
+#define PACING_CONFIRM_FRAMES 4
+#define PACING_LOST_FRAMES 150
+#define PACING_TITLE_MIN_FRAMES 30
+#define PACING_TITLE_EXIT_FRAMES 90
+#define PACING_MENU_OPEN_FRAMES 90
+#define PACING_PAUSE_VIS 30
+
+enum { PACING_PROFILE_NONE, PACING_PROFILE_KNIFE_EDGE, PACING_PROFILE_TGR2 };
+
+struct pacing_scene
+{
+    uint16_t min_size;
+    uint16_t max_size;
+    uint8_t half_vis;
+    uint16_t min_frames; /* the scene is not left before this many frames */
+};
+
+/* Knife Edge attract mode, 320 pixel wide part, in the order of playback.
+ * The first entry means "not in the intro". */
+static const struct pacing_scene l_knife_scenes[] =
+{
+    {    0,    0, 0,   0 },
+    { 2000, 2560, 2, 120 }, /* stars and sun */
+    { 3850, 4160, 4,  60 }, /* planets */
+    { 4200, 4400, 6, 300 }, /* space station */
+    { 1150, 1700, 4, 360 }, /* leaving the station */
+    { 2080, 3100, 6, 300 }, /* landing */
+    { 1900, 2130, 4, 300 }, /* canyon */
+    {  900, 1130, 4,   0 }  /* story text */
+};
+
+#define KNIFE_SCENE_COUNT (sizeof(l_knife_scenes) / sizeof(l_knife_scenes[0]))
+
+static unsigned int l_profile;
+static unsigned int l_scene;
+static unsigned int l_scene_frames;
+static unsigned int l_next_count;
+static unsigned int l_lost_count;
+static unsigned int l_title_count;
+static unsigned int l_since_title;
+static int l_seen_letters;
+static unsigned int l_half_vi_carry;
+static unsigned int l_menu_open_frames;
+static int l_seen_menu;
+static int l_long_pause;
+
+static uint32_t l_paced_retrace_count;
+static uint32_t l_paced_vi_origin;
+static int l_paced_frame_valid;
+
+static void reset_pacing(void)
+{
+    static const char* const knife[] = {
+        "8043D829FCD4F8F72DD81E5C6DDE916F", /* U */
+        "436BA873E9466AAB237D9429348A5F70"  /* J */
+    };
+    static const char* const tgr2[] = {
+        "1FA409FCAC007DDECCC4CF439A0D8DAE", /* U */
+        "B10D781EC625CA45713FD34E5096C24A"  /* J */
+    };
+    unsigned int i;
+
+    l_profile = PACING_PROFILE_NONE;
+    for (i = 0; i < 2; ++i)
+    {
+        if (!strcmp(ROM_SETTINGS.MD5, knife[i]))
+            l_profile = PACING_PROFILE_KNIFE_EDGE;
+        if (!strcmp(ROM_SETTINGS.MD5, tgr2[i]))
+            l_profile = PACING_PROFILE_TGR2;
+    }
+
+    l_scene = 0;
+    l_next_count = l_lost_count = 0;
+    l_title_count = l_since_title = 0;
+    l_seen_letters = 0;
+    l_half_vi_carry = 0;
+    l_menu_open_frames = 0;
+    l_seen_menu = 0;
+    l_long_pause = 0;
+    l_paced_frame_valid = 0;
+}
+
+static int in_scene(unsigned int scene, uint32_t size)
+{
+    return scene < KNIFE_SCENE_COUNT
+        && size >= l_knife_scenes[scene].min_size
+        && size <= l_knife_scenes[scene].max_size;
+}
+
+static void set_knife_scene(unsigned int scene)
+{
+    l_scene = scene;
+    l_scene_frames = 0;
+    l_next_count = l_lost_count = 0;
+}
+
+static uint32_t knife_half_vis(uint32_t size, uint32_t width, uint32_t base)
+{
+    if (width == 640)
+    {
+        if (l_scene != 0)
+        {
+            set_knife_scene(0);
+            l_title_count = 0;
+        }
+
+        if (size == 536) /* title picture */
+        {
+            ++l_title_count;
+            l_since_title = 0;
+            return 12;
+        }
+
+        if (++l_since_title > PACING_TITLE_EXIT_FRAMES)
+            l_title_count = 0;
+
+        if (size == 400) /* flying letters */
+        {
+            l_seen_letters = 1;
+            return 6;
+        }
+
+        /* the same size is used by the publisher logo and, after the
+         * letters, by the title picture before its subtitle appears */
+        if (size == 528)
+            return l_seen_letters ? 12 : 5;
+
+        return base;
+    }
+
+    if (width != 320)
+        return base;
+
+    l_seen_letters = 0;
+
+    if (l_scene == 0)
+    {
+        /* only the title screen may lead into the intro, never a menu */
+        if (l_title_count >= PACING_TITLE_MIN_FRAMES && in_scene(1, size))
+        {
+            l_title_count = 0;
+            set_knife_scene(1);
+        }
+        else
+        {
+            if (++l_since_title > PACING_TITLE_EXIT_FRAMES)
+                l_title_count = 0;
+            return base;
+        }
+    }
+    else if (++l_scene_frames, in_scene(l_scene, size))
+    {
+        l_next_count = l_lost_count = 0;
+    }
+    else
+    {
+        l_next_count = (l_scene_frames > l_knife_scenes[l_scene].min_frames
+                        && in_scene(l_scene + 1, size)) ? l_next_count + 1 : 0;
+
+        if (l_next_count >= PACING_CONFIRM_FRAMES)
+            set_knife_scene(l_scene + 1);
+        else if (++l_lost_count > PACING_LOST_FRAMES)
+        {
+            set_knife_scene(0);
+            return base;
+        }
+    }
+
+    return l_knife_scenes[l_scene].half_vis;
+}
+
+/* Top Gear Rally 2: the waving flag behind the main menu. While the menu is
+ * sliding in, its display list is still shorter than that of the complete menu,
+ * so those frames are recognised by what comes before them: the last company
+ * logo at boot and, once the menu has been shown, a different video mode, a
+ * much longer display list or a long pause (attract race, leaving it). */
+static uint32_t tgr2_half_vis(uint32_t size, uint32_t width, uint32_t base)
+{
+    if (l_seen_menu && (width != 1280 || size > 10240 || l_long_pause))
+        l_menu_open_frames = PACING_MENU_OPEN_FRAMES;
+
+    if (width != 1280)
+    {
+        if (!l_seen_menu)
+            l_menu_open_frames = 0;
+        return base;
+    }
+
+    if (size >= 3840 && size <= 3904) /* Saffire logo */
+    {
+        l_menu_open_frames = PACING_MENU_OPEN_FRAMES;
+        return base;
+    }
+
+    if (size >= 8192 && size <= 10240) /* complete main menu */
+    {
+        l_seen_menu = 1;
+        l_menu_open_frames = 0;
+        return 9;
+    }
+
+    if (l_menu_open_frames > 0)
+    {
+        --l_menu_open_frames;
+        if (size > 3904 && size < 8192)
+            return 9;
+    }
+
+    return base;
+}
+
+/* minimum length of the current frame in half VIs */
+static uint32_t frame_half_vis(uint32_t size, uint32_t width)
+{
+    uint32_t base = 2 * ROM_PARAMS.gfxframevis;
+
+    /* the measured values assume the database default */
+    if (ROM_PARAMS.gfxframevis != 2)
+        return base;
+
+    if (l_profile == PACING_PROFILE_KNIFE_EDGE)
+        return knife_half_vis(size, width, base);
+
+    if (l_profile == PACING_PROFILE_TGR2)
+        return tgr2_half_vis(size, width, base);
+
+    return base;
+}
+
+static uint32_t next_dp_int_delay(struct rsp_core* sp, uint32_t list_size)
+{
+    const uint32_t* cp0_regs = r4300_cp0_regs(&sp->mi->r4300->cp0);
+    const unsigned int* next_vi;
+    uint32_t now, origin, vi_period, period, retrace, half_vis, vis;
+    uint32_t delay = DP_INT_DEFAULT_DELAY;
+    int32_t remaining;
+
+    /* netplay peers must have identical timing, so keep the stock behaviour */
+    if (ROM_PARAMS.gfxframevis == 0 || netplay_is_init())
+        return delay;
+
+    /* Pace once per displayed frame: a game may submit several graphics
+     * tasks between two buffer swaps. */
+    origin = g_dev.vi.regs[VI_ORIGIN_REG];
+    if (l_paced_frame_valid && origin == l_paced_vi_origin)
+        return delay;
+
+    vi_period = (uint32_t)g_dev.vi.delay;
+    next_vi = get_event(&sp->mi->r4300->cp0.q, VI_INT);
+    if (vi_period == 0 || next_vi == NULL)
+        return delay;
+
+    now = cp0_regs[CP0_COUNT_REG];
+    l_long_pause = l_paced_frame_valid
+        && (int32_t)(now - l_paced_retrace_count) > (int32_t)(PACING_PAUSE_VIS * vi_period);
+    half_vis = frame_half_vis(list_size, g_dev.vi.regs[VI_WIDTH_REG]) + l_half_vi_carry;
+    vis = half_vis / 2;
+    l_half_vi_carry = half_vis % 2;
+    period = vi_period / 2 * (2 * vis - 1);
+
+    if (l_paced_frame_valid)
+    {
+        remaining = (int32_t)(l_paced_retrace_count + period - now);
+
+        /* larger values are stale (e.g. after loading a savestate) */
+        if (remaining > (int32_t)delay && (uint32_t)remaining <= period + vi_period)
+            delay = (uint32_t)remaining;
+    }
+
+    /* remember the first retrace after this DP interrupt */
+    retrace = *next_vi;
+    while ((int32_t)(now + delay - retrace) >= 0)
+        retrace += vi_period;
+
+    l_paced_retrace_count = retrace;
+    l_paced_vi_origin = origin;
+    l_paced_frame_valid = 1;
+
+    return delay;
+}
+
 void init_rsp(struct rsp_core* sp,
               uint32_t* sp_mem,
               struct mi_controller* mi,
@@ -229,6 +530,8 @@ void poweron_rsp(struct rsp_core* sp)
     memset(sp->regs, 0, SP_REGS_COUNT*sizeof(uint32_t));
     memset(sp->regs2, 0, SP_REGS2_COUNT*sizeof(uint32_t));
     memset(sp->fifo, 0, SP_DMA_FIFO_SIZE*sizeof(struct sp_dma));
+
+    reset_pacing();
 
     sp->rsp_task_locked = 0;
     sp->mi->r4300->cp0.interrupt_unsafe_state &= ~INTR_UNSAFE_RSP;
@@ -331,6 +634,9 @@ void do_SP_Task(struct rsp_core* sp)
 
     if (sp->mem[0xfc0/4] == 1)
     {
+        /* OSTask data_size, read before the task runs */
+        uint32_t list_size = sp->mem[0xff4/4];
+
         unprotect_framebuffers(&sp->dp->fb);
 
         //gfx.processDList();
@@ -352,7 +658,7 @@ void do_SP_Task(struct rsp_core* sp)
                 sp->dp->do_on_unfreeze |= DELAY_DP_INT;
             } else {
                 cp0_update_count(sp->mi->r4300);
-                add_interrupt_event(&sp->mi->r4300->cp0, DP_INT, 4000);
+                add_interrupt_event(&sp->mi->r4300->cp0, DP_INT, next_dp_int_delay(sp, list_size));
             }
         }
         sp_delay_time = 1000;

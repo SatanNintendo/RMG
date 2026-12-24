@@ -51,6 +51,7 @@ typedef struct _rom_params
    char *cheats;
    m64p_system_type systemtype;
    char headername[21];  /* ROM Name as in the header, removing trailing whitespace */
+   unsigned char gfxframevis; /* minimum VIs per rendered frame, 0 = no pacing */
 } rom_params;
 
 extern m64p_rom_header   ROM_HEADER;
@@ -117,6 +118,7 @@ typedef struct
    unsigned char biopak; /* 0 - No, 1 - Yes boolean for biopak support. */
    unsigned int sidmaduration;
    unsigned int aidmamodifier;
+   unsigned char gfxframevis; /* 0 = off, see GfxFrameVIs in mupen64plus.ini */
    uint32_t set_flags;
 } romdatabase_entry;
 
@@ -135,6 +137,7 @@ typedef struct
 #define ROMDATABASE_ENTRY_BIOPAK        BIT(11)
 #define ROMDATABASE_ENTRY_SIDMADURATION BIT(12)
 #define ROMDATABASE_ENTRY_AIDMAMODIFIER BIT(13)
+#define ROMDATABASE_ENTRY_GFXFRAMEVIS   BIT(14)
 
 typedef struct _romdatabase_search
 {
