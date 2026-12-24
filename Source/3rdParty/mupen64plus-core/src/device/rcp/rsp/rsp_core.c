@@ -235,6 +235,7 @@ static void update_sp_status(struct rsp_core* sp, uint32_t w)
 #define PACING_LOST_FRAMES 150
 #define PACING_TITLE_MIN_FRAMES 30
 #define PACING_TITLE_EXIT_FRAMES 90
+#define PACING_MENU_OPEN_FRAMES 90
 
 enum { PACING_PROFILE_NONE, PACING_PROFILE_KNIFE_EDGE, PACING_PROFILE_TGR2 };
 
@@ -271,6 +272,7 @@ static unsigned int l_title_count;
 static unsigned int l_since_title;
 static int l_seen_letters;
 static unsigned int l_half_vi_carry;
+static unsigned int l_menu_open_frames;
 
 static uint32_t l_paced_retrace_count;
 static uint32_t l_paced_vi_origin;
@@ -302,6 +304,7 @@ static void reset_pacing(void)
     l_title_count = l_since_title = 0;
     l_seen_letters = 0;
     l_half_vi_carry = 0;
+    l_menu_open_frames = 0;
     l_paced_frame_valid = 0;
 }
 
@@ -317,7 +320,6 @@ static void set_knife_scene(unsigned int scene)
     l_scene = scene;
     l_scene_frames = 0;
     l_next_count = l_lost_count = 0;
-    DebugMessage(M64MSG_INFO, "Graphics frame pacing: intro scene %u", scene);
 }
 
 static uint32_t knife_half_vis(uint32_t size, uint32_t width, uint32_t base)
@@ -395,6 +397,39 @@ static uint32_t knife_half_vis(uint32_t size, uint32_t width, uint32_t base)
     return l_knife_scenes[l_scene].half_vis;
 }
 
+/* Top Gear Rally 2: the waving flag behind the main menu. While the menu is
+ * sliding in, its display list is still shorter than that of the complete menu,
+ * so those frames are recognised by following the last company logo. */
+static uint32_t tgr2_half_vis(uint32_t size, uint32_t width, uint32_t base)
+{
+    if (width != 1280)
+    {
+        l_menu_open_frames = 0;
+        return base;
+    }
+
+    if (size >= 3840 && size <= 3904) /* Saffire logo */
+    {
+        l_menu_open_frames = PACING_MENU_OPEN_FRAMES;
+        return base;
+    }
+
+    if (size >= 8192 && size <= 10240) /* complete main menu */
+    {
+        l_menu_open_frames = 0;
+        return 9;
+    }
+
+    if (l_menu_open_frames > 0)
+    {
+        --l_menu_open_frames;
+        if (size > 3904 && size < 8192)
+            return 9;
+    }
+
+    return base;
+}
+
 /* minimum length of the current frame in half VIs */
 static uint32_t frame_half_vis(uint32_t size, uint32_t width)
 {
@@ -407,9 +442,8 @@ static uint32_t frame_half_vis(uint32_t size, uint32_t width)
     if (l_profile == PACING_PROFILE_KNIFE_EDGE)
         return knife_half_vis(size, width, base);
 
-    /* Top Gear Rally 2: the waving flag behind the main menu */
-    if (l_profile == PACING_PROFILE_TGR2 && width == 1280 && size >= 8192 && size <= 10240)
-        return 9;
+    if (l_profile == PACING_PROFILE_TGR2)
+        return tgr2_half_vis(size, width, base);
 
     return base;
 }
