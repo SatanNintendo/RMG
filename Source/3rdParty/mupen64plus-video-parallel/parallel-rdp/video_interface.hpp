@@ -255,6 +255,7 @@ private:
 	Vulkan::ImageHandle motion_adaptive_deinterlace(Vulkan::CommandBuffer &cmd,
 	                                                Vulkan::ImageHandle field_image,
 	                                                unsigned scaling_factor, bool field_select,
+	                                                int window_start, int window_lines,
 	                                                const ScanoutOptions &options);
 	static bool need_fetch_bug_emulation(const Registers &reg, unsigned scaling_factor);
 };

@@ -1173,8 +1173,18 @@ static void draw_motion_adaptive_pass(Vulkan::CommandBuffer &cmd, Vulkan::Image 
 Vulkan::ImageHandle VideoInterface::motion_adaptive_deinterlace(Vulkan::CommandBuffer &cmd,
                                                                 Vulkan::ImageHandle field_image,
                                                                 unsigned scaling_factor, bool field_select,
+                                                                int window_start, int window_lines,
                                                                 const ScanoutOptions &options)
 {
+	// Rows of the field image which are covered by the VI window.
+	int first_row = std::max(window_start, 0);
+	int last_row = std::min(window_start + window_lines, int(field_image->get_height())) - 1;
+	if (first_row >= last_row)
+	{
+		first_row = 0;
+		last_row = int(field_image->get_height()) - 1;
+	}
+
 	// field_image is in SHADER_READ_ONLY_OPTIMAL layout here, and so is everything in the history.
 	// The history is only usable if it holds the three fields directly before this one,
 	// with alternating parity and identical size.
@@ -1228,9 +1238,13 @@ Vulkan::ImageHandle VideoInterface::motion_adaptive_deinterlace(Vulkan::CommandB
 			{
 				int32_t line_step;
 				int32_t current_is_top;
+				int32_t first_row;
+				int32_t last_row;
 			} push = {};
 			push.line_step = int32_t(scaling_factor);
 			push.current_is_top = int32_t(!field_select);
+			push.first_row = first_row;
+			push.last_row = last_row;
 
 			set_motion_adaptive_program(cmd, field_phase_tiles_frag_spirv, sizeof(field_phase_tiles_frag_spirv),
 			                            0xfu, sizeof(push));
@@ -1292,6 +1306,8 @@ Vulkan::ImageHandle VideoInterface::motion_adaptive_deinterlace(Vulkan::CommandB
 		float field_offset;
 		int32_t line_step;
 		int32_t history_valid;
+		int32_t first_row;
+		int32_t last_row;
 	} push = {};
 	push.inv_output_width = 1.0f / float(rt_info.width);
 	push.inv_output_height = 1.0f / float(rt_info.height);
@@ -1299,6 +1315,8 @@ Vulkan::ImageHandle VideoInterface::motion_adaptive_deinterlace(Vulkan::CommandB
 	push.field_offset = float(scaling_factor) * (field_select ? -0.25f : +0.25f);
 	push.line_step = int32_t(scaling_factor);
 	push.history_valid = int32_t(history_valid);
+	push.first_row = first_row;
+	push.last_row = last_row;
 
 	set_motion_adaptive_program(cmd, motion_deinterlace_frag_spirv, sizeof(motion_deinterlace_frag_spirv),
 	                            0x1fu, sizeof(push));
@@ -1596,7 +1614,18 @@ Vulkan::ImageHandle VideoInterface::scanout(VkImageLayout target_layout, const S
 		unsigned field_scale = std::max(1, scaling_factor >> downscale_steps);
 
 		if (options.motion_adaptive_deinterlacing)
-			scale_image = motion_adaptive_deinterlace(*cmd, std::move(scale_image), field_scale, field_state, options);
+		{
+			// Where the VI window ended up in the field image, see the cropping in scale_stage().
+			int crop_top = int(options.crop_rect.enable ? options.crop_rect.top : options.crop_overscan_pixels);
+			unsigned full_height = ((regs.is_pal ? VI_V_RES_PAL : VI_V_RES_NTSC) >> 1) * field_scale;
+			if (scale_image->get_height() == full_height)
+				crop_top = 0;
+
+			int window_start = (regs.v_start / int(scaling_factor) - crop_top) * int(field_scale);
+			int window_lines = regs.v_res / int(scaling_factor) * int(field_scale);
+			scale_image = motion_adaptive_deinterlace(*cmd, std::move(scale_image), field_scale, field_state,
+			                                          window_start, window_lines, options);
+		}
 		else
 			scale_image = upscale_deinterlace(*cmd, *scale_image, field_scale, field_state, options);
 		src_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;

@@ -3,6 +3,10 @@
  * Every pixel of a 16x8 target tests 128 sample points and counts whether the other
  * field matches the same line, or the half line in between (normal interlacing).
  * Only static points with vertical detail take part.
+ *
+ * Only rows well inside the VI window are sampled. The window border sits on the same
+ * row of both fields (it is fixed to the screen, not part of the picture), so it would
+ * always vote "same lines" and could outvote the picture during motion.
  */
 
 layout(set = 0, binding = 0) uniform sampler2D uField0;
@@ -16,6 +20,8 @@ layout(push_constant, std430) uniform Registers
 {
     int line_step;
     int current_is_top;
+    int first_row; // First and last field image row inside the VI window.
+    int last_row;
 } registers;
 
 float max3(vec3 v)
@@ -35,7 +41,9 @@ void main()
     ivec2 size = textureSize(uField0, 0);
     ivec2 tile = ivec2(gl_FragCoord.xy);
     int step_y = registers.line_step;
-    int lines = size.y / step_y - 1;
+    // Keep one native line away from both window borders.
+    int top_row = registers.first_row + step_y;
+    int lines = max((registers.last_row + 1 - step_y - top_row) / step_y - 1, 0);
 
     float same = 0.0;
     float half_line = 0.0;
@@ -43,7 +51,7 @@ void main()
     for (int j = 0; j < 16; j++)
     {
         int gy = tile.y * 16 + j;
-        int line = ((2 * gy + 1) * lines) / 256 * step_y;
+        int line = top_row + ((2 * gy + 1) * lines) / 256 * step_y;
 
         for (int i = 0; i < 8; i++)
         {
