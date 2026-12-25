@@ -1669,6 +1669,9 @@ m64p_error main_run(void)
     if (ROM_PARAMS.gfxframevis != 0 && !netplay_is_init())
         DebugMessage(M64MSG_INFO, "Graphics frame pacing: at least %u VI(s) per frame", (unsigned int)ROM_PARAMS.gfxframevis);
 
+    if (ROM_PARAMS.realcounterrate && !netplay_is_init())
+        DebugMessage(M64MSG_INFO, "CP0 count rate: console (46.875 MHz)");
+
     /* do byte-swapping if it hasn't been done yet */
 #if !defined(M64P_BIG_ENDIAN)
     if (g_RomWordsLittleEndian == 0)

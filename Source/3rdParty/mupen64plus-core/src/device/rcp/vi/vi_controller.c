@@ -28,6 +28,8 @@
 #include "device/r4300/r4300_core.h"
 #include "device/rcp/mi/mi_controller.h"
 #include "main/main.h"
+#include "main/netplay.h"
+#include "main/rom.h"
 #include "plugin/plugin.h"
 
 unsigned int vi_clock_from_tv_standard(m64p_system_type tv_standard)
@@ -55,6 +57,38 @@ unsigned int vi_expected_refresh_rate_from_tv_standard(m64p_system_type tv_stand
     default:
         return 60;
     }
+}
+
+/* The CP0 count register of a console advances at 46.875 MHz (half of the CPU
+ * clock). */
+#define CP0_COUNTER_RATE 46875000
+
+/* Stock timing uses the video clock as the counter rate, so one VI lasts
+ * clock/refresh counts: 3.8% (NTSC) or 5.9% (PAL) more than on a console. Games
+ * which measure time with osGetCount then run that much faster than their
+ * audio. ROMs with "RealCounterRate=1" in mupen64plus.ini use the real rate. */
+static int vi_uses_real_counter_rate(void)
+{
+    /* netplay peers must have identical timing, so keep the stock behaviour */
+    return ROM_PARAMS.realcounterrate && !netplay_is_init();
+}
+
+unsigned int vi_count_per_scanline_from_regs(const struct vi_controller* vi)
+{
+    unsigned int counts_per_sec = vi_uses_real_counter_rate() ? CP0_COUNTER_RATE : vi->clock;
+
+    return (counts_per_sec / vi->expected_refresh_rate) / (vi->regs[VI_V_SYNC_REG] + 1);
+}
+
+/* Savestates store the VI timing; replace the one of a state made with stock
+ * timing. ROMs without the option keep what was loaded. */
+void vi_restore_counter_rate(struct vi_controller* vi)
+{
+    if (!vi_uses_real_counter_rate() || vi->regs[VI_V_SYNC_REG] == 0)
+        return;
+
+    vi->count_per_scanline = vi_count_per_scanline_from_regs(vi);
+    vi->delay = (vi->regs[VI_V_SYNC_REG] + 1) * vi->count_per_scanline;
 }
 
 void set_vi_vertical_interrupt(struct vi_controller* vi)
@@ -142,7 +176,7 @@ void write_vi_regs(void* opaque, uint32_t address, uint32_t value, uint32_t mask
         if ((vi->regs[VI_V_SYNC_REG] & mask) != (value & mask))
         {
             masked_write(&vi->regs[VI_V_SYNC_REG], value, mask);
-            vi->count_per_scanline = (vi->clock / vi->expected_refresh_rate) / (vi->regs[VI_V_SYNC_REG] + 1);
+            vi->count_per_scanline = vi_count_per_scanline_from_regs(vi);
             vi->delay = (vi->regs[VI_V_SYNC_REG] + 1) * vi->count_per_scanline;
             set_vi_vertical_interrupt(vi);
         }
