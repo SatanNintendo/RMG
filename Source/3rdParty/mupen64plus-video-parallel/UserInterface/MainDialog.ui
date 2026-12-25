@@ -164,7 +164,7 @@
              </item>
              <item>
               <property name="text">
-               <string>Motion adaptive</string>
+               <string>Adaptive (full frame)</string>
               </property>
              </item>
             </widget>

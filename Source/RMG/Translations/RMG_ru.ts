@@ -1170,8 +1170,8 @@ li.checked::marker { content: "\2612"; }
             <translation>Умеренный</translation>
         </message>
         <message>
-            <source>Motion adaptive</source>
-            <translation>Адаптивный (по движению)</translation>
+            <source>Adaptive (full frame)</source>
+            <translation>Адаптивный (полный кадр)</translation>
         </message>
         <message>
             <source>Multithreaded rendering</source>

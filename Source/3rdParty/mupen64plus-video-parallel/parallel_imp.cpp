@@ -209,7 +209,7 @@ static void render_frame(Vulkan::Device &device)
 	opts.vi.gamma_dither = vk_gamma_dither;
 	opts.blend_previous_frame = vk_deinterlace_mode == DEINTERLACE_WEAVE;
 	opts.upscale_deinterlacing = vk_deinterlace_mode != DEINTERLACE_WEAVE;
-	opts.motion_adaptive_deinterlacing = vk_deinterlace_mode == DEINTERLACE_MOTION_ADAPTIVE;
+	opts.full_frame_deinterlacing = vk_deinterlace_mode == DEINTERLACE_ADAPTIVE;
 	opts.downscale_steps = vk_downscaling_steps;
 	opts.crop_rect.left = vk_overscan_left;
 	opts.crop_rect.right = vk_overscan_right;

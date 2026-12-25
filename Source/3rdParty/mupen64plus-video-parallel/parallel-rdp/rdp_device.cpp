@@ -467,6 +467,8 @@ void CommandProcessor::op_set_scissor(const uint32_t *words)
 
 	STATE_MASK(static_state.flags, bool(words[1] & (1 << 25)), RASTERIZATION_INTERLACE_FIELD_BIT);
 	STATE_MASK(static_state.flags, bool(words[1] & (1 << 24)), RASTERIZATION_INTERLACE_KEEP_ODD_BIT);
+	if (words[1] & (1 << 25))
+		field_rendering_frames = 8;
 	renderer.set_scissor_state(scissor_state);
 	renderer.set_static_rasterization_state(static_state);
 }
@@ -1091,6 +1093,13 @@ Vulkan::ImageHandle CommandProcessor::scanout(const ScanoutOptions &opts, VkImag
 		dump_writer->flush_hidden_dram(begin_read_hidden_rdram(), hidden_rdram->get_create_info().size);
 		dump_writer->end_frame();
 	}
+
+	// A frame which is rendered one field at a time does not hold a complete picture.
+	// The command ring is drained at this point, so reading the counter is safe.
+	vi.set_full_frame_scanout(opts.full_frame_deinterlacing && opts.upscale_deinterlacing &&
+	                          opts.vi.serrate && field_rendering_frames == 0);
+	if (field_rendering_frames)
+		field_rendering_frames--;
 
 	// Block idle callbacks triggering while we're doing this.
 	renderer.lock_command_processing();

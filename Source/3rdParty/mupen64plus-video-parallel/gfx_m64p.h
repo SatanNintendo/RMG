@@ -54,7 +54,7 @@ extern ptr_ConfigSetParameter ConfigSetParameter;
 // Values of KEY_DEINTERLACE, matching the order in the settings dialog.
 #define DEINTERLACE_BOB 0
 #define DEINTERLACE_WEAVE 1
-#define DEINTERLACE_MOTION_ADAPTIVE 2
+#define DEINTERLACE_ADAPTIVE 2
 #define KEY_SYNCHRONOUS "SynchronousRDP"
 #define KEY_INTEGER_SCALING "IntegerScaling"
 #define KEY_BILINEAR_FILTER "BilinearFilter"

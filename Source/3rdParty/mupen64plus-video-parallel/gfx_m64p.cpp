@@ -178,7 +178,7 @@ EXPORT m64p_error CALL PluginStartup(m64p_dynlib_handle _CoreLibHandle, void *Co
     ConfigSetDefaultInt(configVideoParallel, KEY_SCREEN_WIDTH, 960, "Screen width");
     ConfigSetDefaultInt(configVideoParallel, KEY_SCREEN_HEIGHT, 720, "Screen height");
     ConfigSetDefaultBool(configVideoParallel, KEY_WIDESCREEN, 0, "Widescreen mode (stretched)");
-    ConfigSetDefaultInt(configVideoParallel, KEY_DEINTERLACE, DEINTERLACE_BOB, "Deinterlacing method. 0=Bob, 1=Weave, 2=Motion adaptive");
+    ConfigSetDefaultInt(configVideoParallel, KEY_DEINTERLACE, DEINTERLACE_BOB, "Deinterlacing method. 0=Bob, 1=Weave, 2=Adaptive (full frame)");
     ConfigSetDefaultBool(configVideoParallel, KEY_SSREADBACKS, 0, "Enable superscaling of readbacks when upsampling");
     ConfigSetDefaultBool(configVideoParallel, KEY_SSDITHER, 1, "Enable superscaling of dithering when upsampling");
     ConfigSetDefaultInt(configVideoParallel, KEY_OVERSCANCROPLEFT, 0, "Amount of overscan pixels to crop on the left side");

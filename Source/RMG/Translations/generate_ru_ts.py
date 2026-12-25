@@ -717,7 +717,7 @@ TRANSLATIONS = {
     "Bilinear filter": "Билинейный фильтр",
     "Bob": "Bob",
     "Deinterlacer": "Деинтерлейсер",
-    "Motion adaptive": "Адаптивный (по движению)",
+    "Adaptive (full frame)": "Адаптивный (полный кадр)",
     "Downscaling of upscaled buffer": "Уменьшение увеличенного буфера",
     "Force widescreen": "Принудительный широкоэкранный режим",
     "Integer scaling": "Целочисленное масштабирование",

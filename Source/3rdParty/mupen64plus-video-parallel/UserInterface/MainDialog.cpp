@@ -62,7 +62,7 @@ MainDialog::MainDialog(QWidget* parent) : QDialog(parent)
     this->resolutionUpscaleComboBox->setCurrentIndex(comboBoxIndex);
 
     int deinterlaceMode = ConfigGetParamInt(configVideoParallel, KEY_DEINTERLACE);
-    if (deinterlaceMode < DEINTERLACE_BOB || deinterlaceMode > DEINTERLACE_MOTION_ADAPTIVE)
+    if (deinterlaceMode < DEINTERLACE_BOB || deinterlaceMode > DEINTERLACE_ADAPTIVE)
     {
         deinterlaceMode = DEINTERLACE_BOB;
     }

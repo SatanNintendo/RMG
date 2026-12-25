@@ -25,7 +25,6 @@
 #include "rdp_renderer.hpp"
 #include "luts.hpp"
 #include "bitops.hpp"
-#include "shaders/vi_motion_adaptive_spv.hpp"
 #include <cmath>
 
 #ifndef PARALLEL_RDP_SHADER_DIR
@@ -175,6 +174,115 @@ static VkAccessFlags2 layout_to_access(VkImageLayout layout)
 	}
 }
 
+void VideoInterface::set_full_frame_scanout(bool enable)
+{
+	full_frame_allowed = enable;
+}
+
+// Vertical start of the field in lines relative to the first visible line (rounds down).
+int VideoInterface::get_field_line(int raw_v_start, bool is_pal) const
+{
+	return (raw_v_start - int(is_pal ? VI_V_OFFSET_PAL : VI_V_OFFSET_NTSC)) >> 1;
+}
+
+// Games which render a complete frame (e.g. 640x480) let every field read every other line of it.
+// In that case both halves are in RDRAM at the same time, and the frame can be shown as a whole.
+bool VideoInterface::get_full_frame(const Registers &reg, int raw_v_start, int raw_v_res,
+                                    int y_start, int y_add, FullFrame &frame) const
+{
+	if (!full_frame_allowed || per_line_state.ended || !(reg.status & VI_CONTROL_SERRATE_BIT))
+		return false;
+
+	int x_add = vi_registers[unsigned(VIRegister::XScale)] & 0xfff;
+	int h_start = (vi_registers[unsigned(VIRegister::HStart)] >> 16) & 0x3ff;
+	int h_end = vi_registers[unsigned(VIRegister::HStart)] & 0x3ff;
+	int visible_width = (std::min(h_end - h_start, VI_SCANOUT_WIDTH) * x_add) >> 10;
+
+	if (visible_width <= 0 || y_add <= 0 || raw_v_res <= 0)
+		return false;
+
+	// Pixels skipped from one line of a field to the next one. A full frame is shown if that is two
+	// lines of the picture. With one line (240p style content or field rendering) there is nothing to add.
+	int field_step = (reg.vi_width * y_add) >> 10;
+	if (field_step * 10 < visible_width * 16 || field_step * 10 > visible_width * 25)
+		return false;
+
+	if (y_add >= 1536)
+	{
+		// The VI skips lines with YAdd (Width = 640, YAdd = 2.0).
+		frame.vi_width = reg.vi_width;
+		frame.y_add = y_add >> 1;
+		frame.y_start = y_start;
+	}
+	else
+	{
+		// The VI skips lines with Width (Width = 1280, YAdd = 1.0).
+		if (reg.vi_width & 1)
+			return false;
+		frame.vi_width = reg.vi_width >> 1;
+		frame.y_add = y_add;
+		frame.y_start = y_start * 2;
+	}
+
+	if (frame.vi_width * 10 < visible_width * 9)
+		return false;
+
+	// The second field starts one line lower on screen and in the frame.
+	// Express both fields relative to the first one, so that they are scanned out identically.
+	int field = reg.v_current_line;
+	int field_line = get_field_line(raw_v_start, reg.is_pal);
+
+	// This only works if the two fields really are one line apart.
+	if (interlaced_field_line_valid[field ^ 1])
+	{
+		int other = interlaced_field_line[field ^ 1];
+		int delta = field ? field_line - other : other - field_line;
+		if (delta != 1)
+			return false;
+	}
+
+	frame.vi_offset = reg.vi_offset;
+
+	if (field)
+	{
+		field_line--;
+
+		// The line offset of the second field is either part of YStart or of Origin.
+		if (frame.y_start >= 1024)
+		{
+			frame.y_start -= 1024;
+		}
+		else
+		{
+			int pixel_size = (reg.status & VI_CONTROL_TYPE_MASK) == VI_CONTROL_TYPE_RGBA8888_BIT ? 4 : 2;
+			int line_size = frame.vi_width * pixel_size;
+			if (frame.vi_offset <= line_size)
+				return false;
+			frame.vi_offset -= line_size;
+		}
+	}
+
+	// A sub-line YStart is the flicker filter for interlaced TVs. A full frame does not flicker,
+	// so sample the lines exactly instead of blurring them.
+	if (frame.y_add == 1024)
+		frame.y_start &= ~1023;
+
+	// The union of the lines covered by both fields.
+	frame.v_start = 2 * field_line + 1;
+	frame.v_res = 2 * raw_v_res + 1;
+
+	if (frame.v_start < 0)
+	{
+		frame.y_start -= frame.y_add * frame.v_start;
+		frame.v_res += frame.v_start;
+		frame.v_start = 0;
+	}
+
+	int max_lines = reg.is_pal ? VI_V_RES_PAL : VI_V_RES_NTSC;
+	frame.v_res = std::min(frame.v_res, max_lines - frame.v_start);
+	return frame.v_res > 0;
+}
+
 VideoInterface::Registers VideoInterface::decode_vi_registers(HorizontalInfoLines *lines) const
 {
 	Registers reg = {};
@@ -208,9 +316,25 @@ VideoInterface::Registers VideoInterface::decode_vi_registers(HorizontalInfoLine
 
 	int v_start_offset = reg.is_pal ? VI_V_OFFSET_PAL : VI_V_OFFSET_NTSC;
 	reg.v_res = (v_end - reg.v_start) >> 1;
+
+	FullFrame frame = {};
+	reg.full_frame = get_full_frame(reg, reg.v_start, reg.v_res, y_start, y_add, frame);
+
 	reg.v_start = (reg.v_start - v_start_offset) / 2;
 
-	if (reg.v_start < 0)
+	if (reg.full_frame)
+	{
+		reg.vi_width = frame.vi_width;
+		reg.vi_offset = frame.vi_offset;
+		reg.init_y_add = frame.y_add;
+		y_start = frame.y_start;
+		y_add = frame.y_add;
+
+		// The per line state below is indexed by field lines, which cover two frame lines each.
+		reg.v_start = frame.v_start >> 1;
+		reg.v_res = ((frame.v_start + frame.v_res + 1) >> 1) - reg.v_start;
+	}
+	else if (reg.v_start < 0)
 	{
 		// If YAdd can change per scanline, this won't be correct.
 		y_start -= y_add * reg.v_start;
@@ -331,6 +455,12 @@ VideoInterface::Registers VideoInterface::decode_vi_registers(HorizontalInfoLine
 	}
 
 	// Effectively, these are bounding boxes.
+	if (reg.full_frame)
+	{
+		reg.v_start = frame.v_start;
+		reg.v_res = frame.v_res;
+	}
+
 	reg.max_y = (y_start + reg.v_res * y_add) >> 10;
 	reg.h_start = h_start_lo;
 	reg.h_res = h_end_hi - h_start_lo;
@@ -729,7 +859,7 @@ Vulkan::ImageHandle VideoInterface::scale_stage(Vulkan::CommandBuffer &cmd, cons
 
 	Vulkan::ImageCreateInfo rt_info = Vulkan::ImageCreateInfo::render_target(
 			VI_SCANOUT_WIDTH * scaling_factor,
-			((regs.is_pal ? VI_V_RES_PAL: VI_V_RES_NTSC) >> int(!serrate)) * scaling_factor,
+			((regs.is_pal ? VI_V_RES_PAL: VI_V_RES_NTSC) >> int(!serrate && !regs.full_frame)) * scaling_factor,
 			VK_FORMAT_R8G8B8A8_UNORM);
 
 	unsigned crop_left = 0;
@@ -744,7 +874,7 @@ Vulkan::ImageHandle VideoInterface::scale_stage(Vulkan::CommandBuffer &cmd, cons
 		crop_top = options.crop_rect.top;
 		crop_bottom = options.crop_rect.bottom;
 
-		if (serrate)
+		if (serrate || regs.full_frame)
 		{
 			crop_top *= 2;
 			crop_bottom *= 2;
@@ -753,7 +883,7 @@ Vulkan::ImageHandle VideoInterface::scale_stage(Vulkan::CommandBuffer &cmd, cons
 	else
 	{
 		// Rescale crop pixels to preserve aspect ratio.
-		auto crop_pixels_y = options.crop_overscan_pixels * (serrate ? 2 : 1);
+		auto crop_pixels_y = options.crop_overscan_pixels * (serrate || regs.full_frame ? 2 : 1);
 		auto crop_pixels_x = unsigned(std::round(float(crop_pixels_y) * (float(rt_info.width) / float(rt_info.height))));
 
 		crop_left = crop_right = crop_pixels_x;
@@ -848,6 +978,10 @@ Vulkan::ImageHandle VideoInterface::scale_stage(Vulkan::CommandBuffer &cmd, cons
 	} push = {};
 
 	push.info_y_shift = Util::floor_log2(scaling_factor);
+
+	// Horizontal info is stored per field line, a full frame has two output lines for each of them.
+	if (regs.full_frame)
+		push.info_y_shift++;
 
 	if (serrate)
 	{
@@ -1124,220 +1258,6 @@ Vulkan::ImageHandle VideoInterface::upscale_deinterlace(Vulkan::CommandBuffer &c
 	return deinterlaced_image;
 }
 
-void VideoInterface::reset_deinterlace_history()
-{
-	for (auto &field : previous_fields)
-		field = {};
-	field_phase_image.reset();
-}
-
-// Binds one of the embedded programs. The layouts are spelled out since there is no SPIR-V reflection.
-static void set_motion_adaptive_program(Vulkan::CommandBuffer &cmd,
-                                        const uint32_t *frag, size_t frag_size,
-                                        uint32_t texture_mask, uint32_t push_size)
-{
-	Vulkan::ResourceLayout vert_layout = {};
-	Vulkan::ResourceLayout frag_layout = {};
-	frag_layout.output_mask = 1u << 0;
-	frag_layout.push_constant_size = push_size;
-	frag_layout.sets[0].sampled_image_mask = texture_mask;
-	frag_layout.sets[0].fp_mask = texture_mask;
-
-	cmd.set_program(cmd.get_device().request_program(motion_deinterlace_vert_spirv,
-	                                                 sizeof(motion_deinterlace_vert_spirv),
-	                                                 frag, frag_size,
-	                                                 &vert_layout, &frag_layout));
-}
-
-// Draws a fullscreen pass into a new image and leaves the image ready for sampling.
-template <typename Func>
-static void draw_motion_adaptive_pass(Vulkan::CommandBuffer &cmd, Vulkan::Image &image, const Func &func)
-{
-	Vulkan::RenderPassInfo rp;
-	rp.color_attachments[0] = &image.get_view();
-	rp.num_color_attachments = 1;
-	rp.store_attachments = 1;
-
-	cmd.image_barrier(image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-	                  0, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
-	cmd.begin_render_pass(rp);
-	cmd.set_opaque_state();
-	func();
-	cmd.draw(3);
-	cmd.end_render_pass();
-	cmd.image_barrier(image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-	                  VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-	                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-}
-
-Vulkan::ImageHandle VideoInterface::motion_adaptive_deinterlace(Vulkan::CommandBuffer &cmd,
-                                                                Vulkan::ImageHandle field_image,
-                                                                unsigned scaling_factor, bool field_select,
-                                                                int window_start, int window_lines,
-                                                                const ScanoutOptions &options)
-{
-	// Rows of the field image which are covered by the VI window.
-	int first_row = std::max(window_start, 0);
-	int last_row = std::min(window_start + window_lines, int(field_image->get_height())) - 1;
-	if (first_row >= last_row)
-	{
-		first_row = 0;
-		last_row = int(field_image->get_height()) - 1;
-	}
-
-	// field_image is in SHADER_READ_ONLY_OPTIMAL layout here, and so is everything in the history.
-	// The history is only usable if it holds the three fields directly before this one,
-	// with alternating parity and identical size.
-	bool history_valid = true;
-	for (unsigned i = 0; i < DeinterlaceHistory; i++)
-	{
-		auto &field = previous_fields[i];
-		bool expected_select = (i & 1) ? field_select : !field_select;
-
-		if (!field.image ||
-		    field.frame != frame_count - (i + 1) ||
-		    field.field_select != expected_select ||
-		    field.image->get_width() != field_image->get_width() ||
-		    field.image->get_height() != field_image->get_height())
-		{
-			history_valid = false;
-			break;
-		}
-	}
-
-	// Without history every binding points to the current field, the shader then does plain bob.
-	Vulkan::Image *fields[1 + DeinterlaceHistory];
-	fields[0] = field_image.get();
-	for (unsigned i = 0; i < DeinterlaceHistory; i++)
-		fields[i + 1] = history_valid ? previous_fields[i].image.get() : field_image.get();
-
-	const auto bind_fields = [&]() {
-		for (unsigned i = 0; i < 1 + DeinterlaceHistory; i++)
-			cmd.set_texture(0, i, fields[i]->get_view(), Vulkan::StockSampler::LinearClamp);
-	};
-
-	// Find out whether the two fields carry the same lines (decides how moving areas are placed).
-	if (history_valid)
-	{
-		auto info = Vulkan::ImageCreateInfo::render_target(16, 8, VK_FORMAT_R8G8B8A8_UNORM);
-		info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-		info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-		auto tiles = device->create_image(info);
-		info.width = 1;
-		info.height = 1;
-		auto phase = device->create_image(info);
-
-		if (!tiles || !phase)
-		{
-			LOGE("Failed to allocate field phase images.\n");
-			return {};
-		}
-
-		draw_motion_adaptive_pass(cmd, *tiles, [&]() {
-			struct Push
-			{
-				int32_t line_step;
-				int32_t current_is_top;
-				int32_t first_row;
-				int32_t last_row;
-			} push = {};
-			push.line_step = int32_t(scaling_factor);
-			push.current_is_top = int32_t(!field_select);
-			push.first_row = first_row;
-			push.last_row = last_row;
-
-			set_motion_adaptive_program(cmd, field_phase_tiles_frag_spirv, sizeof(field_phase_tiles_frag_spirv),
-			                            0xfu, sizeof(push));
-			bind_fields();
-			cmd.push_constants(&push, 0, sizeof(push));
-		});
-
-		draw_motion_adaptive_pass(cmd, *phase, [&]() {
-			int32_t has_previous = field_phase_image ? 1 : 0;
-			set_motion_adaptive_program(cmd, field_phase_reduce_frag_spirv, sizeof(field_phase_reduce_frag_spirv),
-			                            0x3u, sizeof(has_previous));
-			cmd.set_texture(0, 0, tiles->get_view(), Vulkan::StockSampler::NearestClamp);
-			cmd.set_texture(0, 1, has_previous ? field_phase_image->get_view() : tiles->get_view(),
-			                Vulkan::StockSampler::NearestClamp);
-			cmd.push_constants(&has_previous, 0, sizeof(has_previous));
-		});
-
-		field_phase_image = std::move(phase);
-	}
-
-	// Same output size and format as upscale_deinterlace().
-	Vulkan::ImageCreateInfo rt_info = Vulkan::ImageCreateInfo::render_target(
-			field_image->get_width(), field_image->get_height() * (scaling_factor == 1 ? 2 : 1),
-			VK_FORMAT_R8G8B8A8_UNORM);
-
-	rt_info.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-	rt_info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-	rt_info.misc = Vulkan::IMAGE_MISC_MUTABLE_SRGB_BIT;
-
-	if (options.export_scanout)
-	{
-		rt_info.misc |= Vulkan::IMAGE_MISC_EXTERNAL_MEMORY_BIT;
-		rt_info.external.memory_handle_type = options.export_handle_type;
-	}
-
-	auto output = device->create_image(rt_info);
-
-	if (!output)
-	{
-		LOGE("Failed to allocate deinterlace image.\n");
-		return {};
-	}
-
-	Vulkan::RenderPassInfo rp;
-	rp.color_attachments[0] = &output->get_view();
-	rp.num_color_attachments = 1;
-	rp.store_attachments = 1;
-
-	cmd.image_barrier(*output, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-	                  0, 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
-
-	cmd.begin_render_pass(rp);
-	cmd.set_opaque_state();
-
-	struct Push
-	{
-		float inv_output_width;
-		float inv_output_height;
-		float field_offset;
-		int32_t line_step;
-		int32_t history_valid;
-		int32_t first_row;
-		int32_t last_row;
-	} push = {};
-	push.inv_output_width = 1.0f / float(rt_info.width);
-	push.inv_output_height = 1.0f / float(rt_info.height);
-	// Same quarter line offset as bob, in texels of the field image.
-	push.field_offset = float(scaling_factor) * (field_select ? -0.25f : +0.25f);
-	push.line_step = int32_t(scaling_factor);
-	push.history_valid = int32_t(history_valid);
-	push.first_row = first_row;
-	push.last_row = last_row;
-
-	set_motion_adaptive_program(cmd, motion_deinterlace_frag_spirv, sizeof(motion_deinterlace_frag_spirv),
-	                            0x1fu, sizeof(push));
-	bind_fields();
-	// The phase image only exists with history, and is only read in that case.
-	cmd.set_texture(0, 4, history_valid ? field_phase_image->get_view() : field_image->get_view(),
-	                Vulkan::StockSampler::NearestClamp);
-	cmd.push_constants(&push, 0, sizeof(push));
-	cmd.draw(3);
-	cmd.end_render_pass();
-
-	// Remember this field.
-	for (unsigned i = DeinterlaceHistory - 1; i > 0; i--)
-		previous_fields[i] = std::move(previous_fields[i - 1]);
-	previous_fields[0].image = std::move(field_image);
-	previous_fields[0].frame = frame_count;
-	previous_fields[0].field_select = field_select;
-
-	return output;
-}
-
 void VideoInterface::begin_vi_register_per_scanline(PerScanlineRegisterFlags flags)
 {
 	per_line_state.flags = flags;
@@ -1437,10 +1357,22 @@ Vulkan::ImageHandle VideoInterface::scanout(VkImageLayout target_layout, const S
 	auto regs = decode_vi_registers(&lines);
 	clear_per_scanline_state();
 
+	// Remember where the fields of an interlaced picture start, see get_full_frame().
+	if (vi_registers[unsigned(VIRegister::Control)] & VI_CONTROL_SERRATE_BIT)
+	{
+		int raw_v_start = (vi_registers[unsigned(VIRegister::VStart)] >> 16) & 0x3ff;
+		interlaced_field_line[regs.v_current_line] = get_field_line(raw_v_start, regs.is_pal);
+		interlaced_field_line_valid[regs.v_current_line] = true;
+	}
+	else
+	{
+		interlaced_field_line_valid[0] = false;
+		interlaced_field_line_valid[1] = false;
+	}
+
 	if (regs.vi_offset == 0)
 	{
 		prev_scanout_image.reset();
-		reset_deinterlace_history();
 		return scanout;
 	}
 
@@ -1471,15 +1403,11 @@ Vulkan::ImageHandle VideoInterface::scanout(VkImageLayout target_layout, const S
 	{
 		frame_count++;
 		prev_scanout_image.reset();
-		reset_deinterlace_history();
 		return scanout;
 	}
 
 	if (is_blank)
-	{
 		prev_scanout_image.reset();
-		reset_deinterlace_history();
-	}
 
 	regs.status |= VI_CONTROL_TYPE_RGBA5551_BIT;
 	previous_frame_blank = is_blank;
@@ -1576,12 +1504,8 @@ Vulkan::ImageHandle VideoInterface::scanout(VkImageLayout target_layout, const S
 	// is disabled but upscale deinterlacing is enabled.
 	bool skip_downscale = !downscale_steps || scaling_factor <= 1;
 	bool serrate = (regs.status & VI_CONTROL_SERRATE_BIT) != 0;
-	bool skip_deinterlace = !serrate || !options.upscale_deinterlacing;
+	bool skip_deinterlace = !serrate || !options.upscale_deinterlacing || regs.full_frame;
 	bool is_final_pass = skip_downscale && skip_deinterlace;
-
-	// Progressive output, or another deinterlacer, must not leave stale fields behind.
-	if (skip_deinterlace || !options.motion_adaptive_deinterlacing)
-		reset_deinterlace_history();
 
 	auto scale_image = scale_stage(*cmd, divot_image.get(),
 	                               regs, lines,
@@ -1611,23 +1535,9 @@ Vulkan::ImageHandle VideoInterface::scanout(VkImageLayout target_layout, const S
 		                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
 		bool field_state = regs.v_current_line == 0;
-		unsigned field_scale = std::max(1, scaling_factor >> downscale_steps);
-
-		if (options.motion_adaptive_deinterlacing)
-		{
-			// Where the VI window ended up in the field image, see the cropping in scale_stage().
-			int crop_top = int(options.crop_rect.enable ? options.crop_rect.top : options.crop_overscan_pixels);
-			unsigned full_height = ((regs.is_pal ? VI_V_RES_PAL : VI_V_RES_NTSC) >> 1) * field_scale;
-			if (scale_image->get_height() == full_height)
-				crop_top = 0;
-
-			int window_start = (regs.v_start / int(scaling_factor) - crop_top) * int(field_scale);
-			int window_lines = regs.v_res / int(scaling_factor) * int(field_scale);
-			scale_image = motion_adaptive_deinterlace(*cmd, std::move(scale_image), field_scale, field_state,
-			                                          window_start, window_lines, options);
-		}
-		else
-			scale_image = upscale_deinterlace(*cmd, *scale_image, field_scale, field_state, options);
+		scale_image = upscale_deinterlace(*cmd, *scale_image,
+		                                  std::max(1, scaling_factor >> downscale_steps),
+		                                  field_state, options);
 		src_layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	}
 
