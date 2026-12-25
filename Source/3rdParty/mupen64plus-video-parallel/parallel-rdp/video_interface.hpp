@@ -63,6 +63,12 @@ struct ScanoutOptions
 	// Weave deinterlacing should *not* be used, except to run test suite!
 	bool upscale_deinterlacing = true;
 
+	// Adaptive deinterlacing. When the VI registers show that an interlaced game displays a complete frame
+	// (each field reads every other line of it), the whole frame is scanned out in every field, so nothing
+	// can move or flicker between fields. All other interlaced output is deinterlaced with bob as usual.
+	// Only has an effect together with upscale_deinterlacing.
+	bool full_frame_deinterlacing = false;
+
 	struct
 	{
 		bool aa = true;
@@ -96,6 +102,9 @@ public:
 	void set_device(Vulkan::Device *device);
 	void set_renderer(Renderer *renderer);
 	void set_vi_register(VIRegister reg, uint32_t value);
+
+	// Must be set before scanout_memory_range() and scanout(), see ScanoutOptions::full_frame_deinterlacing.
+	void set_full_frame_scanout(bool enable);
 
 	void set_rdram(const Vulkan::Buffer *rdram, size_t offset, size_t size);
 	void set_hidden_rdram(const Vulkan::Buffer *hidden_rdram);
@@ -202,7 +211,30 @@ private:
 
 		// For AA stages.
 		int max_x, max_y;
+
+		// Interlaced output is scanned out as one full frame.
+		// v_start and v_res then count lines of the full frame.
+		bool full_frame;
 	};
+
+	// Full frame scanout of interlaced output.
+	struct FullFrame
+	{
+		int vi_width;  // Line stride of the frame in pixels.
+		int vi_offset; // Same value for both fields of a frame.
+		int y_start;
+		int y_add;
+		int v_start;   // In lines of the full frame.
+		int v_res;
+	};
+	bool get_full_frame(const Registers &reg, int raw_v_start, int raw_v_res,
+	                    int y_start, int y_add, FullFrame &frame) const;
+	int get_field_line(int raw_v_start, bool is_pal) const;
+
+	bool full_frame_allowed = false;
+	// Vertical position of the last interlaced field of either parity.
+	int interlaced_field_line[2] = {};
+	bool interlaced_field_line_valid[2] = {};
 
 	Registers decode_vi_registers(HorizontalInfoLines *lines) const;
 	void clear_per_scanline_state();

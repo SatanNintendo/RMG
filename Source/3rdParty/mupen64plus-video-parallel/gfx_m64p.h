@@ -50,6 +50,11 @@ extern ptr_ConfigSetParameter ConfigSetParameter;
 #define KEY_NATIVETEXTRECT "NativeTextRECT"
 #define KEY_NATIVETEXTLOD "NativeTextLOD"
 #define KEY_DEINTERLACE "DeinterlaceMode"
+
+// Values of KEY_DEINTERLACE, matching the order in the settings dialog.
+#define DEINTERLACE_BOB 0
+#define DEINTERLACE_WEAVE 1
+#define DEINTERLACE_ADAPTIVE 2
 #define KEY_SYNCHRONOUS "SynchronousRDP"
 #define KEY_INTEGER_SCALING "IntegerScaling"
 #define KEY_BILINEAR_FILTER "BilinearFilter"

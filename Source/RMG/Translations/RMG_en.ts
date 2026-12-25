@@ -1185,6 +1185,10 @@ li.checked::marker { content: "\2612"; }
             <translation>Moderate</translation>
         </message>
         <message>
+            <source>Adaptive (full frame)</source>
+            <translation>Adaptive (full frame)</translation>
+        </message>
+        <message>
             <source>Multithreaded rendering</source>
             <translation>Multithreaded rendering</translation>
         </message>

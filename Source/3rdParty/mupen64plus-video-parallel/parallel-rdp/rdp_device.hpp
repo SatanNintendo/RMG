@@ -234,6 +234,8 @@ private:
 #undef OP
 
 	ScissorState scissor_state = {};
+	// Counts down the scanouts since the RDP last rendered only every other line.
+	unsigned field_rendering_frames = 0;
 	StaticRasterizationState static_state = {};
 	DepthBlendState depth_blend = {};
 
