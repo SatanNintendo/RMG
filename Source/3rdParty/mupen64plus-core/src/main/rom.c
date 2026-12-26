@@ -178,6 +178,7 @@ m64p_error open_rom(const unsigned char* romimage, unsigned int size)
     ROM_PARAMS.systemtype = rom_country_code_to_system_type(ROM_HEADER.Country_code);
     ROM_PARAMS.cheats = NULL;
     ROM_PARAMS.gfxframevis = 0;
+    ROM_PARAMS.realcounterrate = 0;
 
     memcpy(ROM_PARAMS.headername, ROM_HEADER.Name, 20);
     ROM_PARAMS.headername[20] = '\0';
@@ -202,6 +203,7 @@ m64p_error open_rom(const unsigned char* romimage, unsigned int size)
         ROM_SETTINGS.aidmamodifier = entry->aidmamodifier;
         ROM_PARAMS.cheats = entry->cheats;
         ROM_PARAMS.gfxframevis = entry->gfxframevis;
+        ROM_PARAMS.realcounterrate = entry->realcounterrate;
     }
     else
     {
@@ -340,6 +342,7 @@ m64p_error open_disk(void)
         ROM_SETTINGS.aidmamodifier = entry->aidmamodifier;
         ROM_PARAMS.cheats = entry->cheats;
         ROM_PARAMS.gfxframevis = entry->gfxframevis;
+        ROM_PARAMS.realcounterrate = entry->realcounterrate;
     }
     else
     {
@@ -358,6 +361,7 @@ m64p_error open_disk(void)
         ROM_SETTINGS.aidmamodifier = DEFAULT_AI_DMA_MODIFIER;
         ROM_PARAMS.cheats = NULL;
         ROM_PARAMS.gfxframevis = 0;
+        ROM_PARAMS.realcounterrate = 0;
     }
 
     /* set system type */
@@ -567,6 +571,12 @@ static size_t romdatabase_resolve_round(void)
             entry->entry.set_flags |= ROMDATABASE_ENTRY_GFXFRAMEVIS;
         }
 
+        if (!isset_bitmask(entry->entry.set_flags, ROMDATABASE_ENTRY_REALCOUNTERRATE) &&
+            isset_bitmask(ref->set_flags, ROMDATABASE_ENTRY_REALCOUNTERRATE)) {
+            entry->entry.realcounterrate = ref->realcounterrate;
+            entry->entry.set_flags |= ROMDATABASE_ENTRY_REALCOUNTERRATE;
+        }
+
         free(entry->entry.refmd5);
         entry->entry.refmd5 = NULL;
     }
@@ -665,6 +675,7 @@ void romdatabase_open(void)
             search->entry.sidmaduration = DEFAULT_SI_DMA_DURATION;
             search->entry.aidmamodifier = DEFAULT_AI_DMA_MODIFIER;
             search->entry.gfxframevis = 0;
+            search->entry.realcounterrate = 0;
             search->entry.set_flags = ROMDATABASE_ENTRY_NONE;
 
             search->next_entry = NULL;
@@ -859,6 +870,15 @@ void romdatabase_open(void)
                     search->entry.set_flags |= ROMDATABASE_ENTRY_GFXFRAMEVIS;
                 } else {
                     DebugMessage(M64MSG_WARNING, "ROM Database: Invalid GfxFrameVIs on line %i", lineno);
+                }
+            }
+            else if(!strcmp(l.name, "RealCounterRate"))
+            {
+                if (string_to_int(l.value, &value) && value >= 0 && value <= 1) {
+                    search->entry.realcounterrate = value;
+                    search->entry.set_flags |= ROMDATABASE_ENTRY_REALCOUNTERRATE;
+                } else {
+                    DebugMessage(M64MSG_WARNING, "ROM Database: Invalid RealCounterRate on line %i", lineno);
                 }
             }
             else if(!strcmp(l.name, "SiDmaDuration"))

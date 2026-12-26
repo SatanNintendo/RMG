@@ -953,7 +953,7 @@ static int savestates_load_m64p(struct device* dev, char *filepath)
         /* extra vi state */
         dev->vi.count_per_scanline = (dev->vi.regs[VI_V_SYNC_REG] == 0)
             ? 1500
-            : ((dev->vi.clock / dev->vi.expected_refresh_rate) / (dev->vi.regs[VI_V_SYNC_REG] + 1));
+            : vi_count_per_scanline_from_regs(&dev->vi);
 
         /* extra si state */
         dev->si.dma_dir = SI_NO_DMA;
@@ -986,6 +986,8 @@ static int savestates_load_m64p(struct device* dev, char *filepath)
 
     dev->sp.rsp_task_locked = 0;
     dev->r4300.cp0.interrupt_unsafe_state = 0;
+
+    vi_restore_counter_rate(&dev->vi);
 
     *r4300_cp0_last_addr(&dev->r4300.cp0) = *r4300_pc(&dev->r4300);
 
@@ -1165,7 +1167,7 @@ static int savestates_load_pj64(struct device* dev,
 
     dev->vi.count_per_scanline = (dev->vi.regs[VI_V_SYNC_REG] == 0)
         ? 1500
-        : ((dev->vi.clock / dev->vi.expected_refresh_rate) / (dev->vi.regs[VI_V_SYNC_REG] + 1));
+        : vi_count_per_scanline_from_regs(&dev->vi);
 
     /* extra si state */
     dev->si.dma_dir = SI_NO_DMA;
